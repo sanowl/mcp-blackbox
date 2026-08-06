@@ -10,7 +10,7 @@ export class Trace {
   @Column()
   targetId: string;
 
-  @Column({ type: 'jsonb' })
+  @Column({ type: 'jsonb', nullable: true })
   requestBody: unknown;
 
   @Column({ type: 'jsonb', nullable: true })

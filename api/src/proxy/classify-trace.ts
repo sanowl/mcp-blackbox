@@ -1,4 +1,8 @@
-import { ForwardResult } from './forward-request';
+export interface ClassifyInput {
+  httpStatus: number | null;
+  responseBody: unknown;
+  requestError: string | null;
+}
 
 export interface Classification {
   status: 'ok' | 'error';
@@ -8,9 +12,9 @@ export interface Classification {
 /**
  * Decides whether a forwarded call counts as an error: a network-level
  * failure, a non-2xx HTTP status, or a JSON-RPC error envelope in an
- * otherwise-200 response.
+ * otherwise-2xx response.
  */
-export function classifyTrace(result: ForwardResult): Classification {
+export function classifyTrace(result: ClassifyInput): Classification {
   if (result.requestError) {
     return { status: 'error', errorDetail: result.requestError };
   }
@@ -20,7 +24,7 @@ export function classifyTrace(result: ForwardResult): Classification {
   }
 
   const body = result.responseBody as { error?: { message?: string } } | null;
-  if (body && typeof body === 'object' && body.error) {
+  if (body && typeof body === 'object' && !Array.isArray(body) && body.error) {
     return { status: 'error', errorDetail: body.error.message ?? 'JSON-RPC error' };
   }
 
