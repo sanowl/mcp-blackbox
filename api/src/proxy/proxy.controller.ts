@@ -6,8 +6,7 @@ import { TracesService } from '../traces/traces.service';
 import { buildForwardHeaders, forwardRequest } from './forward-request';
 import { parseResponseBody } from './parse-response-body';
 import { classifyTrace } from './classify-trace';
-
-const RELAYED_RESPONSE_HEADERS = ['content-type', 'mcp-session-id'];
+import { pickRelayedHeaders } from './pick-relayed-headers';
 
 @Controller('t')
 export class ProxyController {
@@ -55,35 +54,42 @@ export class ProxyController {
     }
 
     res.status(result.httpStatus ?? 200);
-    for (const name of RELAYED_RESPONSE_HEADERS) {
-      const value = result.responseHeaders[name];
-      if (value) res.setHeader(name, value);
+    const relayedHeaders = pickRelayedHeaders(result.responseHeaders);
+    for (const [name, value] of Object.entries(relayedHeaders)) {
+      res.setHeader(name, value);
     }
 
     // Tee the stream: relay each chunk to the caller live, and keep a
     // copy to parse and store once the exchange is finished. A trace
     // isn't recorded until the stream ends, so a connection that's
     // deliberately kept open (a long-lived GET) won't show up until it
-    // closes — the honest limitation of a v1 recorder.
+    // closes — the honest limitation of a v1 recorder. If the target
+    // dies mid-stream, reader.read() throws — caught below so the
+    // failure still gets a trace instead of vanishing silently, which
+    // would defeat the entire point of a recorder.
     const chunks: Buffer[] = [];
     const reader = result.bodyStream.getReader();
-    // eslint-disable-next-line no-constant-condition
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      const chunk = Buffer.from(value);
-      chunks.push(chunk);
-      res.write(chunk);
+    let streamError: string | null = null;
+    try {
+      // eslint-disable-next-line no-constant-condition
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        const chunk = Buffer.from(value);
+        chunks.push(chunk);
+        res.write(chunk);
+      }
+    } catch (err: any) {
+      streamError = err?.message ?? 'Stream interrupted';
+    } finally {
+      res.end();
     }
-    res.end();
 
     const rawText = Buffer.concat(chunks).toString('utf-8');
     const responseBody = parseResponseBody(rawText, result.responseHeaders['content-type'] ?? '');
-    const { status, errorDetail } = classifyTrace({
-      httpStatus: result.httpStatus,
-      responseBody,
-      requestError: null,
-    });
+    const { status, errorDetail } = streamError
+      ? { status: 'error' as const, errorDetail: streamError }
+      : classifyTrace({ httpStatus: result.httpStatus, responseBody, requestError: null });
 
     await this.traces.record({
       targetId: target.id,
