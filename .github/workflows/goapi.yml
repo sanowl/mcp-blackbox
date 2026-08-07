@@ -1,0 +1,49 @@
+name: goapi
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch: {}
+
+jobs:
+  goapi:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: goapi
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: mcpblackbox
+          POSTGRES_PASSWORD: mcpblackbox
+          POSTGRES_DB: mcpblackbox
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23'
+          cache-dependency-path: goapi/go.sum
+
+      - run: go build ./...
+
+      - run: go vet ./...
+
+      - name: check formatting
+        run: test -z "$(gofmt -l .)"
+
+      - run: go test ./... -count=1 -race
+        env:
+          TEST_DATABASE_URL: postgres://mcpblackbox:mcpblackbox@localhost:5432/mcpblackbox

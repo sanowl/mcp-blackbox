@@ -1,6 +1,6 @@
 # mcp-blackbox
 
-A recording proxy for MCP servers. Point your MCP client at mcp-blackbox instead of the real server, and it forwards every call while capturing the full request and response. Errors are pinned and kept forever; everything else ages out after the newest 200 calls per target.
+A recording proxy for MCP servers. Point your MCP client at mcp-blackbox instead of the real server, and it forwards every call while capturing what actually happened — decoded at the protocol level, not just as opaque HTTP.
 
 It's the companion to [fleetwatch](https://github.com/DIYA73/fleetwatch): fleetwatch answers "is it up right now", mcp-blackbox answers "what actually happened when it broke."
 
@@ -8,47 +8,75 @@ It's the companion to [fleetwatch](https://github.com/DIYA73/fleetwatch): fleetw
 
 - Register a target: the real URL of the MCP server you want recorded.
 - mcp-blackbox gives you back a proxy URL (`/t/:targetId`) — point your MCP client there instead.
-- Every call is forwarded to the real server, and the full request/response pair is stored.
-- A call counts as an error if the connection fails, times out, the HTTP status isn't 2xx, or the response carries a JSON-RPC `error`. Error traces are pinned immediately and never auto-deleted.
-- A scheduled sweep (every 5 minutes by default) prunes non-pinned traces beyond the newest 200 per target.
-- The dashboard shows live traces per target over WebSocket, and lets you drill into any call's full JSON.
+- POST, GET and DELETE are all relayed, so Streamable HTTP sessions work end to end. `Authorization`, `Mcp-Session-Id` and `Mcp-Protocol-Version` pass through both directions; `Accept` is always sent as `application/json, text/event-stream`.
+- SSE responses stream to the client as they arrive and are captured frame by frame with per-frame timings.
+- Every exchange is decoded into its JSON-RPC facts — method, id, tool name, error code, session — and indexed, so the dashboard can answer real questions instead of showing a list of blobs.
 
-Verified end to end: registered a target, proxied a real success and a real failure through it, confirmed both were captured correctly and only the failure was pinned.
+## What it captures
 
-## Run it locally (Mac, using your existing Homebrew Postgres/Redis)
+**Protocol-level decoding.** Each trace carries `rpcMethod`, `toolName`, `rpcId`, `errorCode` and `sessionId` as indexed columns. A `tools/call` that returns a normal result carrying `isError: true` is recorded as a failure — a tool failure the HTTP status will never tell you about.
 
-Same Postgres and Redis you already run for fleetwatch — just a different database.
+**Session grouping.** `Mcp-Session-Id` is captured from both directions and indexed, so a whole session — initialize → tools/list → calls → teardown — can be pulled back with `GET /traces?sessionId=`. When something breaks, the session is the unit you actually care about.
+
+**Structural diff.** Any two traces can be diffed field by field — request and response — so "it worked yesterday" becomes a concrete list of what changed.
+
+**Tool-schema drift.** Every `tools/list` response is snapshotted. When the contract changes the diff is recorded and classified: a removed tool, a newly required parameter or a changed parameter type is breaking; a new optional parameter or a reworded description is not.
+
+**Error fingerprinting.** Failures are normalised — ids, numbers, urls and timestamps collapsed — and grouped, so ten thousand identical timeouts become one incident with a count and a first/last-seen rather than ten thousand rows.
+
+**Latency stats.** p50/p95/p99 and error rate per method and per tool.
+
+**Redaction.** `Authorization`, cookies and any key that looks like a credential are redacted before anything is written to Postgres. Extra JSON paths can be configured globally or per target, with `*` for one segment and `**` for any depth.
+
+## Retention
+
+Non-pinned traces beyond the newest 200 per target are pruned by a sweep every 5 minutes. Failures are pinned the moment they're recorded, so they are never pruned. The sweep is a single `DELETE` guarded by a Postgres advisory lock, so running several instances doesn't mean several concurrent sweeps.
+
+## Security
+
+- The management API is guarded by `API_KEY` when set — `X-API-Key`, `Authorization: Bearer`, or `?apiKey=` for websockets, compared in constant time. Proxy routes are never guarded: they're addressed by an unguessable target id, and MCP clients carry their own credentials for the target.
+- Registering a target pointing at a loopback, RFC1918, link-local, CGNAT or cloud-metadata address is refused unless `ALLOW_PRIVATE_TARGETS=true`. The resolved IP is checked again at dial time, so a public hostname that resolves to a private address is still blocked.
+- The schema is created with idempotent `CREATE TABLE IF NOT EXISTS` / `ADD COLUMN IF NOT EXISTS` under an advisory lock. Nothing is ever dropped automatically.
+
+## Run it locally
+
+Everything is driven from the repo root. There is no `package.json` at the root — the dashboard lives in `web/`, the backend in `goapi/`.
 
 ```bash
-brew services start postgresql
-brew services start redis
+brew install postgresql@16 && brew services start postgresql@16   # once
+brew install go node                                              # once
 
-psql postgres -c "CREATE USER mcpblackbox WITH PASSWORD 'mcpblackbox';"
-psql postgres -c "CREATE DATABASE mcpblackbox OWNER mcpblackbox;"
-
-cd api
-cp .env.example .env
-npm install
-npm run start:dev             # http://localhost:3011
+make check    # tells you exactly what is still missing
+make setup    # creates the database, the env files, installs web deps
+make dev      # proxy on :3011, dashboard on :3000
 ```
 
-Then in a new terminal tab:
+`make check` is safe to run at any time and names the fix for anything it can't find. `make dev` runs both processes and stops both on ctrl-c; `make api` and `make web` run them separately.
 
-```bash
-cd ../web
-cp .env.local.example .env.local
-npm install
-npm run dev                   # http://localhost:3000
-```
+No Redis is needed. `docker-compose up -d` starts Postgres on port 5433 instead if you'd rather not run it natively — point `DATABASE_URL` in `goapi/.env` at that port if you do.
 
-Prefer containers? `docker-compose up -d` from the repo root starts Postgres on port 5433 and Redis on port 6380 (different from fleetwatch's compose file, so both can run at once) — update `api/.env` to match those ports if you go this route.
+Then register a target in the dashboard and point your MCP client at the `/t/{targetId}` URL it shows you.
 
-## What's stubbed for v1
+## API
 
-- No auth yet — fine for local/personal use.
-- `synchronize: true` on TypeORM creates tables automatically for local dev. Swap for real migrations before production.
-- Request/response bodies are stored as-is; nothing is redacted. Don't point this at a target where the payloads contain secrets you don't want sitting in Postgres.
+| Route | Purpose |
+| --- | --- |
+| `POST GET DELETE /t/:targetId` · `/t/:targetId/*` | the proxy itself |
+| `GET /traces?targetId=&method=&tool=&status=&sessionId=&fingerprint=&q=&pinned=&since=&before=&beforeId=&limit=` | filtered, keyset-paged trace list |
+| `GET DELETE /traces/:id` | full trace · delete |
+| `POST DELETE /traces/:id/pin` | pin · unpin |
+| `GET /traces/:id/diff?against=:otherId` | structural diff of two calls |
+| `GET POST /targets` · `GET PATCH DELETE /targets/:id` | manage targets |
+| `GET /targets/:id/stats?window=24h` | latency percentiles, error rate, top methods and tools, time series |
+| `GET /targets/:id/issues` | failures grouped by fingerprint |
+| `GET /targets/:id/tools` | current contract, previous contract, and the drift between them |
+| `GET /ws` · `GET /socket.io/` | live trace feed |
+| `GET /health` · `/livez` · `/readyz` | liveness and database readiness |
+
+## Not here yet
+
+Replay (re-fire a captured request at a target and diff the response) and outbound webhooks were part of an earlier NestJS backend and did not survive the move to Go. The dashboard's **compare** pane covers part of what replay was for — it diffs two calls that already happened — but nothing re-fires a request or pushes an alert.
 
 ## Stack
 
-NestJS, TypeORM, BullMQ, Postgres, Redis, Socket.IO — Next.js, Tailwind.
+Go, pgx, Postgres — Next.js, Tailwind. Deploys as a single static binary; see `goapi/`.

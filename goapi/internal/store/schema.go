@@ -1,0 +1,47 @@
+package store
+
+var schemaStatements = []string{
+	`CREATE TABLE IF NOT EXISTS targets (
+		id uuid PRIMARY KEY,
+		name character varying NOT NULL,
+		"targetUrl" character varying NOT NULL,
+		"createdAt" timestamptz NOT NULL DEFAULT now()
+	)`,
+	`CREATE TABLE IF NOT EXISTS traces (
+		id uuid PRIMARY KEY,
+		"targetId" character varying NOT NULL,
+		status character varying NOT NULL,
+		"latencyMs" integer NOT NULL DEFAULT 0,
+		timestamp timestamptz NOT NULL DEFAULT now()
+	)`,
+	`ALTER TABLE traces ADD COLUMN IF NOT EXISTS "httpMethod" character varying NOT NULL DEFAULT 'POST'`,
+	`ALTER TABLE traces ADD COLUMN IF NOT EXISTS "requestBody" jsonb`,
+	`ALTER TABLE traces ADD COLUMN IF NOT EXISTS "responseBody" jsonb`,
+	`ALTER TABLE traces ADD COLUMN IF NOT EXISTS "requestHeaders" jsonb`,
+	`ALTER TABLE traces ADD COLUMN IF NOT EXISTS "responseHeaders" jsonb`,
+	`ALTER TABLE traces ADD COLUMN IF NOT EXISTS "httpStatus" integer`,
+	`ALTER TABLE traces ADD COLUMN IF NOT EXISTS "errorDetail" text`,
+	`ALTER TABLE traces ADD COLUMN IF NOT EXISTS pinned boolean NOT NULL DEFAULT false`,
+	`ALTER TABLE traces ADD COLUMN IF NOT EXISTS "rpcMethod" character varying`,
+	`ALTER TABLE traces ADD COLUMN IF NOT EXISTS "rpcId" character varying`,
+	`ALTER TABLE traces ADD COLUMN IF NOT EXISTS "toolName" character varying`,
+	`ALTER TABLE traces ADD COLUMN IF NOT EXISTS "errorCode" integer`,
+	`ALTER TABLE traces ADD COLUMN IF NOT EXISTS "toolFailed" boolean NOT NULL DEFAULT false`,
+	`ALTER TABLE traces ADD COLUMN IF NOT EXISTS "isNotification" boolean NOT NULL DEFAULT false`,
+	`ALTER TABLE traces ADD COLUMN IF NOT EXISTS "batchSize" integer NOT NULL DEFAULT 0`,
+	`ALTER TABLE traces ADD COLUMN IF NOT EXISTS "sessionId" character varying`,
+	`ALTER TABLE traces ADD COLUMN IF NOT EXISTS "protocolVersion" character varying`,
+	`ALTER TABLE traces ADD COLUMN IF NOT EXISTS "isStream" boolean NOT NULL DEFAULT false`,
+	`ALTER TABLE traces ADD COLUMN IF NOT EXISTS frames jsonb`,
+	`ALTER TABLE traces ADD COLUMN IF NOT EXISTS "ttfbMs" integer`,
+	`ALTER TABLE traces ADD COLUMN IF NOT EXISTS "fingerprintHash" character varying`,
+	`ALTER TABLE traces ADD COLUMN IF NOT EXISTS "searchText" text`,
+	`ALTER TABLE traces ADD COLUMN IF NOT EXISTS truncated boolean NOT NULL DEFAULT false`,
+	`CREATE INDEX IF NOT EXISTS traces_target_timestamp_idx ON traces ("targetId", timestamp DESC, id DESC)`,
+	`CREATE INDEX IF NOT EXISTS traces_target_status_timestamp_idx ON traces ("targetId", status, timestamp DESC)`,
+	`CREATE INDEX IF NOT EXISTS traces_target_method_timestamp_idx ON traces ("targetId", "rpcMethod", timestamp DESC)`,
+	`CREATE INDEX IF NOT EXISTS traces_target_tool_timestamp_idx ON traces ("targetId", "toolName", timestamp DESC)`,
+	`CREATE INDEX IF NOT EXISTS traces_target_session_timestamp_idx ON traces ("targetId", "sessionId", timestamp DESC)`,
+	`CREATE INDEX IF NOT EXISTS traces_target_fingerprint_idx ON traces ("targetId", "fingerprintHash")`,
+	`CREATE INDEX IF NOT EXISTS traces_retention_idx ON traces ("targetId", pinned, timestamp DESC)`,
+}
