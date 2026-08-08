@@ -1,12 +1,14 @@
-import { Controller, Delete, Get, Param, Post, Req, Res } from '@nestjs/common';
+import { Controller, Delete, Get, HttpException, HttpStatus, Param, Post, Req, Res } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Request, Response } from 'express';
+import { URL } from 'url';
 import { TargetsService } from '../targets/targets.service';
 import { TracesService } from '../traces/traces.service';
 import { buildForwardHeaders, forwardRequest } from './forward-request';
 import { parseResponseBody } from './parse-response-body';
 import { classifyTrace } from './classify-trace';
 import { pickRelayedHeaders } from './pick-relayed-headers';
+import { assertSafeToDial } from './ssrf-guard';
 
 @Controller('t')
 export class ProxyController {
@@ -34,6 +36,18 @@ export class ProxyController {
   private async relay(targetId: string, method: 'GET' | 'POST' | 'DELETE', req: Request, res: Response, body: unknown) {
     const target = await this.targets.findOneOrFail(targetId);
     const timeoutMs = Number(this.config.get('PROXY_TIMEOUT_MS') ?? 10000);
+
+    // Dial-time SSRF guard: resolve the hostname at the moment of every
+    // request, not just at registration. A hostname that pointed somewhere
+    // safe when the target was registered can resolve to an internal address
+    // later (DNS rebinding), so we re-check here.
+    try {
+      const { hostname } = new URL(target.targetUrl);
+      await assertSafeToDial(hostname);
+    } catch (err: any) {
+      throw new HttpException(err.message ?? 'Blocked target address', HttpStatus.FORBIDDEN);
+    }
+
     const headers = buildForwardHeaders(req.headers as Record<string, string | string[] | undefined>);
 
     const result = await forwardRequest(target.targetUrl, method, headers, body, timeoutMs);
