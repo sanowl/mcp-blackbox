@@ -11,16 +11,15 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
-	"syscall"
 	"time"
 	"unicode/utf8"
 
 	"github.com/sanowl/mcp-blackbox/goapi/internal/events"
 	"github.com/sanowl/mcp-blackbox/goapi/internal/fingerprint"
+	"github.com/sanowl/mcp-blackbox/goapi/internal/httpclient"
 	"github.com/sanowl/mcp-blackbox/goapi/internal/jsonrpc"
 	"github.com/sanowl/mcp-blackbox/goapi/internal/model"
 	"github.com/sanowl/mcp-blackbox/goapi/internal/redact"
-	"github.com/sanowl/mcp-blackbox/goapi/internal/safeurl"
 	"github.com/sanowl/mcp-blackbox/goapi/internal/sse"
 	"github.com/sanowl/mcp-blackbox/goapi/internal/store"
 )
@@ -28,12 +27,10 @@ import (
 const (
 	EventTraceRecorded = "trace:new"
 
-	copyBufferSize   = 32 * 1024
-	dialTimeout      = 10 * time.Second
-	tlsHandshakeTime = 10 * time.Second
+	copyBufferSize = 32 * 1024
 )
 
-var ErrBlockedAddress = errors.New("target resolves to a blocked address")
+var ErrBlockedAddress = httpclient.ErrBlockedAddress
 
 type TargetStore interface {
 	GetTarget(ctx context.Context, id string) (model.Target, error)
@@ -70,36 +67,15 @@ func New(
 	config Config,
 	logger *slog.Logger,
 ) *Handler {
-	dialer := &net.Dialer{Timeout: dialTimeout, KeepAlive: 30 * time.Second}
-	if !config.AllowPrivateTargets {
-		dialer.Control = func(network, address string, _ syscall.RawConn) error {
-			if safeurl.IsPrivateNetworkAddress(address) {
-				return ErrBlockedAddress
-			}
-			return nil
-		}
-	}
-
-	transport := &http.Transport{
-		DialContext:           dialer.DialContext,
-		ForceAttemptHTTP2:     true,
-		MaxIdleConns:          100,
-		MaxIdleConnsPerHost:   16,
-		IdleConnTimeout:       90 * time.Second,
-		TLSHandshakeTimeout:   tlsHandshakeTime,
-		ExpectContinueTimeout: time.Second,
-		ResponseHeaderTimeout: config.Timeout,
-	}
-
 	return &Handler{
 		targets:  targets,
 		traces:   traces,
 		hub:      hub,
 		redactor: redactor,
-		client: &http.Client{
-			Transport:     transport,
-			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-		},
+		client: httpclient.New(httpclient.Options{
+			ResponseHeaderTimeout: config.Timeout,
+			AllowPrivateTargets:   config.AllowPrivateTargets,
+		}),
 		config: config,
 		logger: logger,
 	}

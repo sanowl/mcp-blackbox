@@ -17,6 +17,7 @@ type Descriptor struct {
 	Name        string  `json:"name"`
 	Description *string `json:"description"`
 	InputSchema any     `json:"inputSchema"`
+	Raw         any     `json:"-"`
 }
 
 type DriftKind string
@@ -147,7 +148,7 @@ func Breaking(drifts []Drift) bool {
 }
 
 func describe(tool jsonrpc.Message) Descriptor {
-	descriptor := Descriptor{InputSchema: tool["inputSchema"]}
+	descriptor := Descriptor{InputSchema: tool["inputSchema"], Raw: map[string]any(tool)}
 	descriptor.Name, _ = tool.String("name")
 	if description, ok := tool.String("description"); ok {
 		descriptor.Description = &description

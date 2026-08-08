@@ -11,16 +11,19 @@ import SessionList from '../components/SessionList';
 import FingerprintList from '../components/FingerprintList';
 import DriftList from '../components/DriftList';
 import StatsPanel from '../components/StatsPanel';
+import ConformancePanel from '../components/ConformancePanel';
 import { useBlackboxSocket } from '../lib/useBlackboxSocket';
 import { summariseSessions } from '../lib/sessions';
 import {
   createTarget,
+  fetchConformance,
   fetchIssues,
   fetchStats,
   fetchTargets,
   fetchTools,
   fetchTraces,
   removeTarget,
+  type ConformanceReport,
   type Issue,
   type Stats,
   type Target,
@@ -29,7 +32,7 @@ import {
   type TraceSummary,
 } from '../lib/api';
 
-type Tab = 'traces' | 'sessions' | 'errors' | 'drift' | 'stats';
+type Tab = 'traces' | 'sessions' | 'errors' | 'drift' | 'schema' | 'stats';
 
 const SESSION_SAMPLE = 500;
 
@@ -43,6 +46,7 @@ export default function Dashboard() {
   const [sessionTraces, setSessionTraces] = useState<TraceSummary[]>([]);
   const [issues, setIssues] = useState<Issue[]>([]);
   const [tools, setTools] = useState<ToolsReport | null>(null);
+  const [conformance, setConformance] = useState<ConformanceReport | null>(null);
   const [stats, setStats] = useState<Stats | null>(null);
 
   const [openTraceId, setOpenTraceId] = useState<string | null>(null);
@@ -67,6 +71,7 @@ export default function Dashboard() {
     setStats(null);
     setIssues([]);
     setTools(null);
+    setConformance(null);
   }, [selectedId]);
 
   const reloadStats = useCallback(() => {
@@ -105,6 +110,9 @@ export default function Dashboard() {
     }
     if (tab === 'drift') {
       fetchTools(selectedId).then(setTools).catch(report);
+    }
+    if (tab === 'schema') {
+      fetchConformance(selectedId).then(setConformance).catch(report);
     }
     if (tab === 'stats') {
       reloadStats();
@@ -202,6 +210,7 @@ export default function Dashboard() {
                   { id: 'sessions', label: 'sessions' },
                   { id: 'errors', label: 'errors', badge: issues.length },
                   { id: 'drift', label: 'drift', badge: breaking },
+                  { id: 'schema', label: 'schema', badge: conformance?.callsWithProblem ?? 0 },
                   { id: 'stats', label: 'stats' },
                 ]}
               />
@@ -238,6 +247,14 @@ export default function Dashboard() {
               )}
 
               {tab === 'drift' && <DriftList report={tools} />}
+
+              {tab === 'schema' && (
+                <ConformancePanel
+                  report={conformance}
+                  onOpenTrace={setOpenTraceId}
+                  onInspectTool={(toolName) => drillInto({ tool: toolName })}
+                />
+              )}
 
               {tab === 'stats' && <StatsPanel stats={stats} />}
             </div>

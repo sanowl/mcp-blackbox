@@ -2,7 +2,7 @@
 
 A Go implementation of the mcp-blackbox backend: a recording proxy for MCP servers that forwards every call to the real server and stores the full request/response pair.
 
-It speaks the same HTTP and WebSocket contract as the NestJS `api/`, so the existing `web/` dashboard talks to it unchanged — same routes, same JSON field names, same `trace:new` socket event. The two are drop-in alternatives; run one or the other, not both against the same database.
+This is the only backend. The `web/` dashboard talks to it directly.
 
 ## What it does beyond forwarding
 
@@ -23,14 +23,39 @@ It speaks the same HTTP and WebSocket contract as the NestJS `api/`, so the exis
 | `GET` | `/targets/{id}/stats?window=24h` | volume, error rate, p50/p95/p99 latency, top methods and tools, time series |
 | `GET` | `/targets/{id}/issues` | failures grouped by fingerprint, most frequent first |
 | `GET` | `/targets/{id}/tools` | current tool catalogue, previous catalogue, and the drift between them |
+| `GET` | `/targets/{id}/conformance` | recorded `tools/call` traffic checked against the advertised inputSchema/outputSchema |
 | `GET` | `/traces` | filter by `targetId`, `status`, `method`, `tool`, `sessionId`, `fingerprint`, `pinned`, `toolFailed`, `q`, `since`, keyset page with `before`/`beforeId`; `fields=summary` omits bodies, headers and frames |
 | `GET` `DELETE` | `/traces/{id}` | read or delete one trace |
 | `POST` `DELETE` | `/traces/{id}/pin` | pin or unpin (pinned traces survive retention forever) |
 | `GET` | `/traces/{id}/diff?against={otherId}` | structural JSON diff of two calls' requests and responses |
+| `POST` | `/traces/{id}/replay` | re-fire a recorded call at its target or an override URL and diff the response |
+| `GET` | `/traces/{id}/replays` | replay history for one call |
+| `POST` | `/mcp` | mcp-blackbox exposed as an MCP server — query the trace store from an agent |
 | `GET` | `/ws`, `/socket.io/` | live trace feed, optionally filtered with `?targetId=` |
 | `GET` `POST` `DELETE` | `/t/{targetId}`, `/t/{targetId}/{path...}` | the recording proxy |
 
 `/socket.io/` implements the Engine.IO v4 websocket transport that `socket.io-client` uses, which is what the dashboard connects with. `/ws` is a plain WebSocket that emits `{"event":..., "data":...}` for anything that isn't socket.io.
+
+## Schema conformance
+
+`GET /targets/{id}/conformance` pairs the target's advertised tool contract with the traffic that actually flowed through the proxy, and reports:
+
+- arguments that violate the declared `inputSchema` — missing required properties, wrong types, undeclared properties when `additionalProperties: false`, enum/range/length/pattern breaches
+- `structuredContent` results that violate a declared `outputSchema`
+- tools called but never advertised
+- tools advertised but never called
+
+The validator covers the JSON Schema subset MCP tools use in practice: `type`, `required`, `properties`, `additionalProperties`, `items`, `enum`, `const`, numeric bounds, string length and pattern, and `allOf`/`anyOf`/`oneOf`. `$ref` is skipped rather than guessed at.
+
+## Replay
+
+`POST /traces/{id}/replay` re-fires a recorded call and diffs the new response against what was captured. Optional body: `{"targetUrl": "https://staging...", "headers": {"Authorization": "Bearer ..."}}`.
+
+Recorded credentials were redacted on the way in, so supply a fresh `Authorization` header at replay time. The comparison is redacted-against-redacted, so a rotating token does not read as a difference.
+
+## Using mcp-blackbox from an agent
+
+`POST /mcp` speaks MCP. Point a client at it and the trace store becomes queryable: `list_targets`, `search_traces`, `get_trace`, `list_failures`, `tool_drift`, `schema_violations`, `target_stats`. An agent whose tool call just failed can ask why.
 
 ## Run it
 
@@ -44,7 +69,7 @@ cp .env.example .env
 make run                      # http://localhost:3011
 ```
 
-The schema is created on boot with `CREATE TABLE IF NOT EXISTS` plus `ADD COLUMN IF NOT EXISTS` per column, under a Postgres advisory lock, so starting several instances at once is safe and an existing database from the NestJS backend is adopted rather than clobbered.
+The schema is created on boot with `CREATE TABLE IF NOT EXISTS` plus `ADD COLUMN IF NOT EXISTS` per column, under a Postgres advisory lock, so starting several instances at once is safe and an existing database is adopted rather than clobbered.
 
 Point the dashboard at it with `NEXT_PUBLIC_API_URL=http://localhost:3011` in `web/.env.local`, then register a target and point your MCP client at the `/t/{targetId}` URL it gives back.
 

@@ -18,7 +18,11 @@ It's the companion to [fleetwatch](https://github.com/DIYA73/fleetwatch): fleetw
 
 **Session grouping.** `Mcp-Session-Id` is captured from both directions and indexed, so a whole session — initialize → tools/list → calls → teardown — can be pulled back with `GET /traces?sessionId=`. When something breaks, the session is the unit you actually care about.
 
-**Structural diff.** Any two traces can be diffed field by field — request and response — so "it worked yesterday" becomes a concrete list of what changed.
+**Structural diff and replay.** Any two traces can be diffed field by field. Any recorded call can be re-fired at its target or at staging, and the new response diffed against what was captured — your real traffic becomes a regression check.
+
+**Schema conformance.** The advertised `inputSchema` is checked against the arguments that actually flowed through: missing required properties, wrong types, undeclared properties, and tools called but never advertised.
+
+**Queryable from an agent.** mcp-blackbox is itself an MCP server at `/mcp`, so an agent whose tool call just failed can ask what happened.
 
 **Tool-schema drift.** Every `tools/list` response is snapshotted. When the contract changes the diff is recorded and classified: a removed tool, a newly required parameter or a changed parameter type is breaking; a new optional parameter or a reworded description is not.
 
@@ -26,7 +30,7 @@ It's the companion to [fleetwatch](https://github.com/DIYA73/fleetwatch): fleetw
 
 **Latency stats.** p50/p95/p99 and error rate per method and per tool.
 
-**Redaction.** `Authorization`, cookies and any key that looks like a credential are redacted before anything is written to Postgres. Extra JSON paths can be configured globally or per target, with `*` for one segment and `**` for any depth.
+**Redaction.** `Authorization`, cookies and any key that looks like a credential are redacted before anything is written to Postgres, preserving key order so a redacted trace still reads like the original. Extra keys and JSON paths are configured per process with `REDACT_KEYS` / `REDACT_PATHS`, using `*` for one segment and `**` for any depth.
 
 ## Retention
 
@@ -70,12 +74,15 @@ Then register a target in the dashboard and point your MCP client at the `/t/{ta
 | `GET /targets/:id/stats?window=24h` | latency percentiles, error rate, top methods and tools, time series |
 | `GET /targets/:id/issues` | failures grouped by fingerprint |
 | `GET /targets/:id/tools` | current contract, previous contract, and the drift between them |
+| `GET /targets/:id/conformance` | recorded calls checked against the advertised tool schemas |
+| `POST /traces/:id/replay` · `GET /traces/:id/replays` | re-fire a recorded call and diff it |
+| `POST /mcp` | mcp-blackbox as an MCP server, for querying from an agent |
 | `GET /ws` · `GET /socket.io/` | live trace feed |
 | `GET /health` · `/livez` · `/readyz` | liveness and database readiness |
 
 ## Not here yet
 
-Replay (re-fire a captured request at a target and diff the response) and outbound webhooks were part of an earlier NestJS backend and did not survive the move to Go. The dashboard's **compare** pane covers part of what replay was for — it diffs two calls that already happened — but nothing re-fires a request or pushes an alert.
+Outbound webhooks. Nothing pushes an alert when a new error or a breaking drift appears — you poll `/targets/{id}/issues` or watch the live feed.
 
 ## Stack
 

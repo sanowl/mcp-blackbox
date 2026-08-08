@@ -20,6 +20,7 @@ import (
 	"github.com/sanowl/mcp-blackbox/goapi/internal/httpapi"
 	"github.com/sanowl/mcp-blackbox/goapi/internal/proxy"
 	"github.com/sanowl/mcp-blackbox/goapi/internal/redact"
+	"github.com/sanowl/mcp-blackbox/goapi/internal/replay"
 	"github.com/sanowl/mcp-blackbox/goapi/internal/retention"
 	"github.com/sanowl/mcp-blackbox/goapi/internal/store"
 )
@@ -83,10 +84,16 @@ func run(envFile string) error {
 		AllowPrivateTargets: settings.AllowPrivateTargets,
 	}, logger)
 
+	replays := replay.NewRunner(redactor, replay.Config{
+		Timeout:             settings.ProxyTimeout,
+		AllowPrivateTargets: settings.AllowPrivateTargets,
+	})
+
 	handler := httpapi.New(httpapi.Options{
 		Store:   database,
 		Hub:     hub,
 		Proxy:   recorder,
+		Replays: replays,
 		Config:  settings,
 		Logger:  logger,
 		Version: version,

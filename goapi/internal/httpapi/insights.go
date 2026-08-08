@@ -6,14 +6,18 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sanowl/mcp-blackbox/goapi/internal/conformance"
 	"github.com/sanowl/mcp-blackbox/goapi/internal/jsonrpc"
+	"github.com/sanowl/mcp-blackbox/goapi/internal/store"
 	"github.com/sanowl/mcp-blackbox/goapi/internal/toolset"
 )
 
 const (
-	defaultWindow       = "24h"
-	maxWindow           = 90 * 24 * time.Hour
-	toolSnapshotHistory = 50
+	defaultWindow          = "24h"
+	maxWindow              = 90 * 24 * time.Hour
+	toolSnapshotHistory    = 50
+	conformanceCallLimit   = 200
+	maxConformanceFindings = 200
 )
 
 type snapshotBody struct {
@@ -175,4 +179,49 @@ func formatWindow(window time.Duration) string {
 		return strconv.Itoa(int(window/(24*time.Hour))) + "d"
 	}
 	return window.String()
+}
+
+func (a *api) handleTargetConformance(w http.ResponseWriter, r *http.Request) {
+	target, err := a.store.GetTarget(r.Context(), r.PathValue("id"))
+	if err != nil {
+		writeStoreError(w, a.logger, err, "Target not found")
+		return
+	}
+
+	tools, err := a.latestTools(r, target.ID)
+	if err != nil {
+		writeStoreError(w, a.logger, err, "Target not found")
+		return
+	}
+
+	traces, err := a.store.ListTraces(r.Context(), store.TraceFilter{
+		TargetID:  target.ID,
+		RPCMethod: jsonrpc.MethodToolsCall,
+		Limit:     queryInt(r, "limit", conformanceCallLimit),
+	})
+	if err != nil {
+		writeStoreError(w, a.logger, err, "Target not found")
+		return
+	}
+
+	writeJSON(w, http.StatusOK, conformance.Analyze(target.ID, tools, traces, maxConformanceFindings))
+}
+
+func (a *api) latestTools(r *http.Request, targetID string) ([]toolset.Descriptor, error) {
+	snapshots, err := a.store.ListToolSnapshots(r.Context(), targetID, toolSnapshotHistory)
+	if err != nil {
+		return nil, err
+	}
+
+	for _, snapshot := range snapshots {
+		value, ok := jsonrpc.Decode(snapshot.ResponseBody)
+		if !ok {
+			continue
+		}
+		if tools, ok := toolset.Extract(value); ok {
+			return tools, nil
+		}
+	}
+
+	return nil, nil
 }

@@ -3,13 +3,15 @@
 import { useEffect, useMemo, useState } from 'react';
 import DiffView from './DiffView';
 import Tabs from './Tabs';
-import type { Trace, TraceDiff, TraceSummary } from '../lib/api';
-import { diffTraces, fetchTrace, setTracePinned } from '../lib/api';
+import type { Replay, Trace, TraceDiff, TraceSummary } from '../lib/api';
+import { diffTraces, fetchReplays, fetchTrace, replayTrace, setTracePinned } from '../lib/api';
 import { callLabel, formatDateTime, formatJson, formatMs, formatTime } from '../lib/format';
 
-type Pane = 'request' | 'response' | 'frames' | 'headers' | 'compare';
+type Pane = 'request' | 'response' | 'frames' | 'headers' | 'compare' | 'replay';
 
 const PRE = 'mt-2 max-h-80 overflow-auto rounded-md border border-border bg-base p-3 font-mono text-xs text-gray-300';
+const FIELD =
+  'w-full rounded-md border border-border bg-base px-2.5 py-1.5 font-mono text-xs text-gray-100 outline-none focus:border-gray-500';
 
 export default function TraceDetailModal({
   traceId,
@@ -27,6 +29,10 @@ export default function TraceDetailModal({
   const [againstId, setAgainstId] = useState('');
   const [diff, setDiff] = useState<TraceDiff | null>(null);
   const [comparing, setComparing] = useState(false);
+  const [replays, setReplays] = useState<Replay[]>([]);
+  const [replaying, setReplaying] = useState(false);
+  const [replayUrl, setReplayUrl] = useState('');
+  const [authHeader, setAuthHeader] = useState('');
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -38,6 +44,10 @@ export default function TraceDetailModal({
     fetchTrace(traceId)
       .then((loaded) => live && setTrace(loaded))
       .catch((e) => live && setError(e.message));
+
+    fetchReplays(traceId)
+      .then((loaded) => live && setReplays(loaded))
+      .catch(() => undefined);
 
     return () => {
       live = false;
@@ -71,6 +81,20 @@ export default function TraceDetailModal({
     }
   }
 
+  async function runReplay() {
+    setReplaying(true);
+    setError(null);
+    try {
+      const headers = authHeader ? { Authorization: authHeader } : undefined;
+      const result = await replayTrace(traceId, { targetUrl: replayUrl || undefined, headers });
+      setReplays((prev) => [result, ...prev]);
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setReplaying(false);
+    }
+  }
+
   async function togglePin() {
     if (!trace) return;
     try {
@@ -84,7 +108,7 @@ export default function TraceDetailModal({
 
   const panes: Pane[] = ['request', 'response'];
   if (trace?.isStream) panes.push('frames');
-  panes.push('headers', 'compare');
+  panes.push('headers', 'compare', 'replay');
 
   return (
     <div className="fixed inset-0 z-10 flex items-center justify-center bg-black/60 p-6" onClick={onClose}>
@@ -238,6 +262,68 @@ export default function TraceDetailModal({
                   )}
                 </div>
               )}
+            </div>
+          )}
+          {trace && pane === 'replay' && (
+            <div className="space-y-3">
+              <div className="rounded-md border border-border p-3">
+                <p className="text-xs text-muted">
+                  Re-fire this exact request and diff the response against what was recorded. Recorded credentials
+                  were redacted, so supply a fresh Authorization header.
+                </p>
+                <div className="mt-2 space-y-2">
+                  <input
+                    value={replayUrl}
+                    onChange={(e) => setReplayUrl(e.target.value)}
+                    placeholder="override target URL (optional — e.g. staging)"
+                    className={FIELD}
+                  />
+                  <input
+                    value={authHeader}
+                    onChange={(e) => setAuthHeader(e.target.value)}
+                    placeholder="Authorization header"
+                    className={FIELD}
+                  />
+                </div>
+                <button
+                  onClick={runReplay}
+                  disabled={replaying}
+                  className="mt-2 rounded-md bg-ok px-3 py-1.5 text-xs font-medium text-[#04342c] disabled:opacity-50"
+                >
+                  {replaying ? 'Replaying…' : 'Replay and diff'}
+                </button>
+              </div>
+
+              {replays.length === 0 && !replaying && (
+                <p className="text-xs text-muted">no replays of this call yet</p>
+              )}
+
+              {replays.map((entry) => (
+                <div key={entry.id} className="rounded-md border border-border p-3">
+                  <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-muted">
+                    <span className={entry.status === 'error' ? 'text-error' : 'text-ok'}>{entry.status}</span>
+                    {entry.httpStatus !== null && <span>HTTP {entry.httpStatus}</span>}
+                    <span>{formatMs(entry.latencyMs)}</span>
+                    {entry.latencyDeltaMs !== null && (
+                      <span className={entry.latencyDeltaMs > 0 ? 'text-pinned' : 'text-ok'}>
+                        {entry.latencyDeltaMs > 0 ? '+' : ''}
+                        {entry.latencyDeltaMs}ms vs recorded
+                      </span>
+                    )}
+                    <span className="ml-auto">{formatDateTime(entry.createdAt)}</span>
+                  </div>
+
+                  {entry.errorDetail && <p className="mt-1.5 text-xs text-error">{entry.errorDetail}</p>}
+
+                  <div className="mt-2">
+                    {entry.diffSummary.identical ? (
+                      <p className="text-xs text-ok">response is identical to the recorded call</p>
+                    ) : (
+                      <DiffView diff={entry.diff} />
+                    )}
+                  </div>
+                </div>
+              ))}
             </div>
           )}
         </div>

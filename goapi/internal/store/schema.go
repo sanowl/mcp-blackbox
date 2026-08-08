@@ -44,4 +44,21 @@ var schemaStatements = []string{
 	`CREATE INDEX IF NOT EXISTS traces_target_session_timestamp_idx ON traces ("targetId", "sessionId", timestamp DESC)`,
 	`CREATE INDEX IF NOT EXISTS traces_target_fingerprint_idx ON traces ("targetId", "fingerprintHash")`,
 	`CREATE INDEX IF NOT EXISTS traces_retention_idx ON traces ("targetId", pinned, timestamp DESC)`,
+	`CREATE TABLE IF NOT EXISTS replays (
+		id uuid PRIMARY KEY,
+		"sourceTraceId" uuid NOT NULL,
+		"targetId" character varying NOT NULL,
+		"targetUrl" character varying NOT NULL,
+		status character varying NOT NULL,
+		"httpStatus" integer,
+		"latencyMs" integer NOT NULL DEFAULT 0,
+		"latencyDeltaMs" integer,
+		"errorDetail" text,
+		"responseBody" jsonb,
+		diff jsonb,
+		"diffSummary" jsonb,
+		"createdAt" timestamptz NOT NULL DEFAULT now()
+	)`,
+	`CREATE INDEX IF NOT EXISTS replays_source_idx ON replays ("sourceTraceId", "createdAt" DESC)`,
+	`CREATE INDEX IF NOT EXISTS replays_target_idx ON replays ("targetId", "createdAt" DESC)`,
 }

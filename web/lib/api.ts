@@ -170,6 +170,55 @@ export interface Health {
   droppedEvents: number;
 }
 
+export interface SchemaViolation {
+  path: string;
+  rule: string;
+  detail: string;
+}
+
+export interface ConformanceFinding {
+  traceId: string;
+  timestamp: string;
+  toolName: string;
+  direction: 'arguments' | 'result';
+  violations: SchemaViolation[];
+}
+
+export interface ConformanceToolSummary {
+  name: string;
+  calls: number;
+  callsWithProblem: number;
+  hasInputSchema: boolean;
+  hasOutputSchema: boolean;
+}
+
+export interface ConformanceReport {
+  targetId: string;
+  callsChecked: number;
+  callsWithProblem: number;
+  findings: ConformanceFinding[];
+  tools: ConformanceToolSummary[];
+  undeclaredTools: string[];
+  uncalledTools: string[];
+  toolsAvailable: boolean;
+}
+
+export interface Replay {
+  id: string;
+  sourceTraceId: string;
+  targetId: string;
+  targetUrl: string;
+  status: 'ok' | 'error';
+  httpStatus: number | null;
+  latencyMs: number;
+  latencyDeltaMs: number | null;
+  errorDetail: string | null;
+  responseBody: unknown;
+  diff: JsonDiffEntry[];
+  diffSummary: DiffSummary;
+  createdAt: string;
+}
+
 export interface TraceFilters {
   method?: string;
   tool?: string;
@@ -246,5 +295,15 @@ export const fetchStats = (targetId: string, window?: string) =>
 export const fetchIssues = (targetId: string) => request<Issue[]>(`/targets/${targetId}/issues`);
 
 export const fetchTools = (targetId: string) => request<ToolsReport>(`/targets/${targetId}/tools`);
+
+export const fetchConformance = (targetId: string) =>
+  request<ConformanceReport>(`/targets/${targetId}/conformance`);
+
+export const fetchReplays = (traceId: string) => request<Replay[]>(`/traces/${traceId}/replays`);
+
+export const replayTrace = (
+  traceId: string,
+  options: { targetUrl?: string; headers?: Record<string, string> } = {},
+) => request<Replay>(`/traces/${traceId}/replay`, { method: 'POST', body: JSON.stringify(options) });
 
 export const proxyUrlFor = (targetId: string) => `${API_URL}/t/${targetId}`;

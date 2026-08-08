@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/sanowl/mcp-blackbox/goapi/internal/config"
+	"github.com/sanowl/mcp-blackbox/goapi/internal/conformance"
 	"github.com/sanowl/mcp-blackbox/goapi/internal/events"
 	"github.com/sanowl/mcp-blackbox/goapi/internal/model"
 	"github.com/sanowl/mcp-blackbox/goapi/internal/store"
@@ -636,5 +637,97 @@ func TestEveryResponseCarriesARequestID(t *testing.T) {
 	response := api.do(t, http.MethodGet, "/targets", "", nil)
 	if response.Header().Get(requestIDHeader) == "" {
 		t.Fatal("expected a request id")
+	}
+}
+
+func TestTargetConformanceCatchesSchemaViolations(t *testing.T) {
+	api := newTestAPI(t, nil)
+	target := api.newTarget(t)
+
+	listing := "tools/list"
+	call := "tools/call"
+
+	api.newTrace(t, target, func(trace *model.Trace) {
+		trace.RPCMethod = &listing
+		trace.ToolName = nil
+		trace.ResponseBody = json.RawMessage(`{"result":{"tools":[
+			{"name":"search_docs","inputSchema":{"type":"object","properties":{"q":{"type":"string"}},"required":["q"],"additionalProperties":false}},
+			{"name":"never_used","inputSchema":{"type":"object"}}
+		]}}`)
+		trace.Timestamp = time.Now().UTC().Add(-time.Hour)
+	})
+
+	clean := "search_docs"
+	api.newTrace(t, target, func(trace *model.Trace) {
+		trace.RPCMethod = &call
+		trace.ToolName = &clean
+		trace.RequestBody = json.RawMessage(`{"method":"tools/call","params":{"name":"search_docs","arguments":{"q":"hello"}}}`)
+	})
+	api.newTrace(t, target, func(trace *model.Trace) {
+		trace.RPCMethod = &call
+		trace.ToolName = &clean
+		trace.RequestBody = json.RawMessage(`{"method":"tools/call","params":{"name":"search_docs","arguments":{"limit":3}}}`)
+	})
+
+	ghost := "ghost_tool"
+	api.newTrace(t, target, func(trace *model.Trace) {
+		trace.RPCMethod = &call
+		trace.ToolName = &ghost
+		trace.RequestBody = json.RawMessage(`{"method":"tools/call","params":{"name":"ghost_tool","arguments":{}}}`)
+	})
+
+	response := api.do(t, http.MethodGet, "/targets/"+target.ID+"/conformance", "", nil)
+	if response.Code != http.StatusOK {
+		t.Fatalf("status = %d body = %s", response.Code, response.Body.String())
+	}
+
+	var report conformance.Report
+	decode(t, response, &report)
+
+	if !report.ToolsAvailable {
+		t.Fatal("a tools/list snapshot exists")
+	}
+	if report.CallsChecked != 3 {
+		t.Fatalf("callsChecked = %d", report.CallsChecked)
+	}
+	if report.CallsWithProblem != 1 {
+		t.Fatalf("callsWithProblem = %d", report.CallsWithProblem)
+	}
+	if len(report.Findings) != 1 {
+		t.Fatalf("findings = %+v", report.Findings)
+	}
+	if report.Findings[0].ToolName != "search_docs" || report.Findings[0].Direction != conformance.DirectionArguments {
+		t.Fatalf("finding = %+v", report.Findings[0])
+	}
+	if len(report.UndeclaredTools) != 1 || report.UndeclaredTools[0] != "ghost_tool" {
+		t.Fatalf("undeclaredTools = %v", report.UndeclaredTools)
+	}
+	if len(report.UncalledTools) != 1 || report.UncalledTools[0] != "never_used" {
+		t.Fatalf("uncalledTools = %v", report.UncalledTools)
+	}
+}
+
+func TestTargetConformanceWithoutACatalogue(t *testing.T) {
+	api := newTestAPI(t, nil)
+	target := api.newTarget(t)
+
+	response := api.do(t, http.MethodGet, "/targets/"+target.ID+"/conformance", "", nil)
+	if response.Code != http.StatusOK {
+		t.Fatalf("status = %d", response.Code)
+	}
+
+	var report conformance.Report
+	decode(t, response, &report)
+
+	if report.ToolsAvailable || len(report.Findings) != 0 {
+		t.Fatalf("report = %+v", report)
+	}
+}
+
+func TestTargetConformanceForAnUnknownTarget(t *testing.T) {
+	api := newTestAPI(t, nil)
+
+	if code := api.do(t, http.MethodGet, "/targets/"+uuid.NewString()+"/conformance", "", nil).Code; code != http.StatusNotFound {
+		t.Fatalf("status = %d", code)
 	}
 }

@@ -3,6 +3,8 @@ package model
 import (
 	"encoding/json"
 	"time"
+
+	"github.com/sanowl/mcp-blackbox/goapi/internal/jsondiff"
 )
 
 type TraceStatus string
@@ -100,4 +102,20 @@ func StatusFor(isError bool) TraceStatus {
 		return StatusError
 	}
 	return StatusOK
+}
+
+type Replay struct {
+	ID             string           `json:"id"`
+	SourceTraceID  string           `json:"sourceTraceId"`
+	TargetID       string           `json:"targetId"`
+	TargetURL      string           `json:"targetUrl"`
+	Status         TraceStatus      `json:"status"`
+	HTTPStatus     *int             `json:"httpStatus"`
+	LatencyMs      int              `json:"latencyMs"`
+	LatencyDeltaMs *int             `json:"latencyDeltaMs"`
+	ErrorDetail    *string          `json:"errorDetail"`
+	ResponseBody   json.RawMessage  `json:"responseBody"`
+	Diff           []jsondiff.Entry `json:"diff"`
+	DiffSummary    jsondiff.Summary `json:"diffSummary"`
+	CreatedAt      time.Time        `json:"createdAt"`
 }
