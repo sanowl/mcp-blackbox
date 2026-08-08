@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { BullModule } from '@nestjs/bullmq';
@@ -9,6 +10,7 @@ import { TracesModule } from './traces/traces.module';
 import { ProxyModule } from './proxy/proxy.module';
 import { RetentionModule } from './retention/retention.module';
 import { EventsModule } from './events/events.module';
+import { ApiKeyGuard } from './auth/api-key.guard';
 
 @Module({
   imports: [
@@ -37,5 +39,6 @@ import { EventsModule } from './events/events.module';
     ProxyModule,
     RetentionModule,
   ],
+  providers: [{ provide: APP_GUARD, useClass: ApiKeyGuard }],
 })
 export class AppModule {}

@@ -52,9 +52,13 @@ npm run dev                   # http://localhost:3000
 
 Prefer containers? `docker-compose up -d` from the repo root starts Postgres on port 5433 and Redis on port 6380 (different from fleetwatch's compose file, so both can run at once) — update `api/.env` to match those ports if you go this route.
 
-## What's stubbed for v1
+## Auth
 
-- No auth yet — fine for local/personal use.
+Set `BLACKBOX_API_KEY` and the management API and the live trace feed both require it — `Authorization: Bearer <key>`, `X-API-Key: <key>`, or `?apiKey=<key>` for the WebSocket handshake, compared in constant time. Leave it unset and everything stays open, which is fine for local use; the API logs a warning at startup so it is not a silent default.
+
+The `/t/:targetId` proxy is never guarded. It is addressed by an unguessable target id and carries the caller's own credentials for the real MCP server, so putting a second key in front of it would mean every MCP client needs blackbox's key to make a call it is already authenticated for.
+
+## What's stubbed for v1
 - `synchronize: true` on TypeORM creates tables automatically for local dev. Swap for real migrations before production.
 - Request/response bodies are redacted before they are stored — anything whose key looks like a credential (`authorization`, `password`, `token`, `apiKey`, `secret`, …) becomes `[redacted]`. Add your own with `REDACT_KEYS=customerRef,internalId` and `REDACT_PATHS=params.arguments.query,**.ssn` (`*` matches one segment, `**` any depth). Redaction is key-name based, so a secret in a field named something innocuous still lands in Postgres.
 
