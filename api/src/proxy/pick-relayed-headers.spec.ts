@@ -25,6 +25,11 @@ describe('pickRelayedHeaders', () => {
     expect('www-authenticate' in picked).toBe(false);
   });
 
+  it('relays location, so a caller can act on a redirect the proxy refuses to follow', () => {
+    const picked = pickRelayedHeaders({ location: 'https://mcp.example.com/moved' });
+    expect(picked.location).toBe('https://mcp.example.com/moved');
+  });
+
   it('does not relay headers outside the known set', () => {
     const picked = pickRelayedHeaders({ 'x-internal-target-secret': 'nope' });
     expect(picked).toEqual({});
