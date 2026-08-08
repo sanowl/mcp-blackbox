@@ -3,7 +3,7 @@
 // 401 from an OAuth-protected target is useless to the client without
 // it, since that header is where the client discovers where to
 // authenticate.
-export const RELAYED_RESPONSE_HEADERS = ['content-type', 'mcp-session-id', 'www-authenticate'];
+export const RELAYED_RESPONSE_HEADERS = ['content-type', 'mcp-session-id', 'www-authenticate', 'location'];
 
 export function pickRelayedHeaders(source: Record<string, string>): Record<string, string> {
   const picked: Record<string, string> = {};

@@ -38,6 +38,13 @@ export function buildForwardHeaders(inbound: Record<string, string | string[] | 
  * responses need to be relayed as they arrive, not read to completion
  * first. Deliberately does not decide ok/error or parse anything here;
  * that happens once the stream has been fully relayed.
+ *
+ * Redirects are never followed. The SSRF guard runs against the
+ * registered target's hostname, so a followed redirect would reach a
+ * host that was never checked — a public target could bounce us to
+ * 169.254.169.254 and the response would land in the trace store.
+ * Relaying the 3xx also keeps the recording honest: a redirect is a
+ * thing that happened, and the caller decides what to do about it.
  */
 export async function forwardRequest(
   targetUrl: string,
@@ -56,6 +63,7 @@ export async function forwardRequest(
       headers,
       body: method === 'POST' ? JSON.stringify(body) : undefined,
       signal: controller.signal,
+      redirect: 'manual',
     });
     const latencyMs = Date.now() - started;
 
