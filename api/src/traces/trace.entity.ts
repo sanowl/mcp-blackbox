@@ -7,6 +7,7 @@ export type TraceStatus = 'ok' | 'error';
 @Index(['targetId', 'rpcMethod', 'timestamp'])
 @Index(['targetId', 'toolName', 'timestamp'])
 @Index(['targetId', 'sessionId', 'timestamp'])
+@Index(['targetId', 'fingerprintHash'])
 export class Trace {
   @PrimaryGeneratedColumn('uuid')
   id: string;
@@ -99,6 +100,11 @@ export class Trace {
   // answer those are very different numbers.
   @Column({ nullable: true, type: 'int' })
   ttfbMs: number | null;
+  // Set only on failures. Groups repeat instances of the same problem, so
+  // a target failing the same way ten thousand times is one incident with
+  // a count rather than ten thousand rows to scroll past.
+  @Column({ nullable: true, type: 'varchar' })
+  fingerprintHash: string | null;
 
   @CreateDateColumn({ type: 'timestamptz' })
   timestamp: Date;

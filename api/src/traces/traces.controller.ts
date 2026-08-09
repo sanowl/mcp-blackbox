@@ -12,6 +12,11 @@ export class TracesController {
     return this.traces.search(filters);
   }
 
+  @Get('fingerprints')
+  fingerprints(@Query('targetId') targetId: string, @Query('limit') limit?: string) {
+    return this.traces.groupFailures(targetId, limit ? Number(limit) : undefined);
+  }
+
   @Get(':id')
   findOne(@Param('id') id: string) {
     return this.traces.findOneOrFail(id);

@@ -22,6 +22,13 @@ GET /traces?targetId=…&method=tools/call&tool=search_*&status=error
 GET /traces?targetId=…&sessionId=…&toolFailed=true
 ```
 
+Failures are also fingerprinted — the volatile parts of an error message (ids, numbers, urls, timestamps) are collapsed and the rest hashed with the method, tool and error code, so a target failing the same way ten thousand times is one incident with a count rather than ten thousand rows:
+
+```
+GET /traces/fingerprints?targetId=…      # grouped, most frequent first
+GET /traces?targetId=…&fingerprint=…     # drill into one group
+```
+
 `toolFailed` is worth knowing about: a `tools/call` can come back HTTP 200 with a clean JSON-RPC result that carries `isError: true`. Neither the status code nor the error envelope shows it, so it is recorded separately.
 
 Verified end to end: registered a target, proxied a real success and a real failure through it, confirmed both were captured correctly and only the failure was pinned.

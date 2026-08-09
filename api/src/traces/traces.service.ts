@@ -7,6 +7,7 @@ import { EventsGateway } from '../events/events.gateway';
 import { RedactionConfig, readRedactionConfig, redactBody } from '../redaction/redact';
 import { decodeRequest, decodeResponse } from '../rpc/decode-rpc';
 import { StoredFrame } from '../proxy/sse-frames';
+import { fingerprintError } from '../fingerprints/fingerprint';
 import { DEFAULT_TRACE_LIMIT, TraceFilters, buildTraceWhere, readLimit } from './trace-query';
 
 export interface RecordTraceInput {
@@ -70,6 +71,16 @@ export class TracesService {
         batchSize: request.batchSize,
         errorCode: response.errorCode,
         toolFailed: response.toolFailed,
+        fingerprintHash:
+          input.status === 'error'
+            ? fingerprintError({
+                rpcMethod: request.method,
+                toolName: request.toolName,
+                errorCode: response.errorCode,
+                httpStatus: input.httpStatus,
+                errorDetail: input.errorDetail,
+              }).hash
+            : null,
         sessionId: input.sessionId ?? null,
         requestPath: input.requestPath ?? null,
         requestMethod: input.requestMethod ?? 'POST',
@@ -98,6 +109,57 @@ export class TracesService {
       where: buildTraceWhere(filters),
       order: { timestamp: 'DESC' },
       take: readLimit(filters.limit),
+    });
+  }
+
+  /**
+   * Failures grouped by fingerprint, most frequent first. The title is
+   * rebuilt from the newest member of each group rather than stored, so
+   * it always reflects the most recent shape of the problem.
+   */
+  async groupFailures(targetId: string, limit = 50) {
+    const rows = await this.repo
+      .createQueryBuilder('trace')
+      .select('trace.fingerprintHash', 'hash')
+      .addSelect('COUNT(*)::int', 'count')
+      .addSelect('MIN(trace.timestamp)', 'firstSeen')
+      .addSelect('MAX(trace.timestamp)', 'lastSeen')
+      .addSelect('(ARRAY_AGG(trace.id ORDER BY trace.timestamp DESC))[1]', 'sampleTraceId')
+      .addSelect('(ARRAY_AGG(trace.rpcMethod ORDER BY trace.timestamp DESC))[1]', 'rpcMethod')
+      .addSelect('(ARRAY_AGG(trace.toolName ORDER BY trace.timestamp DESC))[1]', 'toolName')
+      .addSelect('(ARRAY_AGG(trace.errorCode ORDER BY trace.timestamp DESC))[1]', 'errorCode')
+      .addSelect('(ARRAY_AGG(trace.httpStatus ORDER BY trace.timestamp DESC))[1]', 'httpStatus')
+      .addSelect('(ARRAY_AGG(trace.errorDetail ORDER BY trace.timestamp DESC))[1]', 'errorDetail')
+      .where('trace.targetId = :targetId', { targetId })
+      .andWhere('trace.fingerprintHash IS NOT NULL')
+      .groupBy('trace.fingerprintHash')
+      .orderBy('COUNT(*)', 'DESC')
+      .addOrderBy('MAX(trace.timestamp)', 'DESC')
+      .limit(limit)
+      .getRawMany();
+
+    return rows.map((row) => {
+      const errorCode = row.errorCode === null ? null : Number(row.errorCode);
+      const httpStatus = row.httpStatus === null ? null : Number(row.httpStatus);
+
+      return {
+        hash: row.hash,
+        count: Number(row.count),
+        firstSeen: row.firstSeen,
+        lastSeen: row.lastSeen,
+        sampleTraceId: row.sampleTraceId,
+        rpcMethod: row.rpcMethod,
+        toolName: row.toolName,
+        errorCode,
+        httpStatus,
+        title: fingerprintError({
+          rpcMethod: row.rpcMethod,
+          toolName: row.toolName,
+          errorCode,
+          httpStatus,
+          errorDetail: row.errorDetail,
+        }).title,
+      };
     });
   }
 
