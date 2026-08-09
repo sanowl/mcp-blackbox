@@ -8,7 +8,7 @@ It's the companion to [fleetwatch](https://github.com/DIYA73/fleetwatch): fleetw
 
 - Register a target: the real URL of the MCP server you want recorded.
 - mcp-blackbox gives you back a proxy URL (`/t/:targetId`) — point your MCP client there instead.
-- Every call is forwarded to the real server, and the full request/response pair is stored.
+- Every call is forwarded to the real server, and the full request/response pair is stored. Payloads up to `MAX_BODY_SIZE` (25mb by default) are relayed, so a tool returning a document is not rejected by the recorder.
 - A call counts as an error if the connection fails, times out, the HTTP status isn't 2xx, or the response carries a JSON-RPC `error`. Error traces are pinned immediately and never auto-deleted.
 - A scheduled sweep (every 5 minutes by default) prunes non-pinned traces beyond the newest 200 per target.
 - The dashboard shows live traces per target over WebSocket, and lets you drill into any call's full JSON.
