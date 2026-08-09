@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -80,7 +80,28 @@ export class TracesService {
     });
   }
 
-  findOneOrFail(id: string) {
-    return this.repo.findOneOrFail({ where: { id } });
+  /**
+   * Mirrors TargetsService: a missing row is a 404, not the 500 that
+   * TypeORM's own findOneOrFail turns into once its EntityNotFoundError
+   * reaches Nest unmapped.
+   */
+  async findOneOrFail(id: string) {
+    const trace = await this.repo.findOne({ where: { id } });
+    if (!trace) throw new NotFoundException('Trace not found');
+    return trace;
+  }
+
+  /**
+   * Pinning is the only thing standing between a trace and the retention
+   * sweep. Errors pin themselves when they are recorded; this is how a
+   * successful call worth keeping gets the same protection, and how an
+   * error that turned out to be noise gives it up.
+   */
+  async setPinned(id: string, pinned: boolean) {
+    const trace = await this.findOneOrFail(id);
+    if (trace.pinned === pinned) return trace;
+
+    trace.pinned = pinned;
+    return this.repo.save(trace);
   }
 }
