@@ -13,6 +13,15 @@ It's the companion to [fleetwatch](https://github.com/DIYA73/fleetwatch): fleetw
 - A scheduled sweep (every 5 minutes by default) prunes non-pinned traces beyond the newest 200 per target.
 - The dashboard shows live traces per target over WebSocket, and lets you drill into any call's full JSON.
 
+Every exchange is decoded into its JSON-RPC facts at record time — method, id, tool name, error code, session, batch size — and stored as indexed columns, so traces are queryable instead of opaque:
+
+```
+GET /traces?targetId=…&method=tools/call&tool=search_*&status=error
+GET /traces?targetId=…&sessionId=…&toolFailed=true
+```
+
+`toolFailed` is worth knowing about: a `tools/call` can come back HTTP 200 with a clean JSON-RPC result that carries `isError: true`. Neither the status code nor the error envelope shows it, so it is recorded separately.
+
 Verified end to end: registered a target, proxied a real success and a real failure through it, confirmed both were captured correctly and only the failure was pinned.
 
 ## Run it locally (Mac, using your existing Homebrew Postgres/Redis)
