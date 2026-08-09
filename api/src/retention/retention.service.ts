@@ -1,17 +1,12 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, Repository } from 'typeorm';
+import { DataSource } from 'typeorm';
 import { ConfigService } from '@nestjs/config';
-import { Trace } from '../traces/trace.entity';
-import { Target } from '../targets/target.entity';
 
 @Injectable()
 export class RetentionService {
   private readonly logger = new Logger(RetentionService.name);
 
   constructor(
-    @InjectRepository(Trace) private readonly tracesRepo: Repository<Trace>,
-    @InjectRepository(Target) private readonly targetsRepo: Repository<Target>,
     private readonly config: ConfigService,
     private readonly dataSource: DataSource,
   ) {}
@@ -21,11 +16,15 @@ export class RetentionService {
    * using a single DELETE … WHERE id IN (SELECT … window function) query.
    * Nothing crosses the wire to Node except a row count — no full-table
    * scan into memory, no JS sort.
+   *
+   * id is the tiebreaker on timestamp because traces recorded in the same
+   * millisecond would otherwise rank arbitrarily, so a sweep could keep a
+   * different member of a tied pair each time it runs.
    */
   async sweep() {
     const keepPerTarget = Number(this.config.get('TRACES_KEPT_PER_TARGET') ?? 200);
 
-    const result = await this.dataSource.query<{ count: string }[]>(
+    const result = await this.dataSource.query<{ id: string }[]>(
       `
       DELETE FROM traces
       WHERE id IN (
@@ -33,7 +32,7 @@ export class RetentionService {
           SELECT id,
                  ROW_NUMBER() OVER (
                    PARTITION BY "targetId"
-                   ORDER BY timestamp DESC
+                   ORDER BY timestamp DESC, id DESC
                  ) AS rn
           FROM traces
           WHERE pinned = false
