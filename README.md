@@ -47,7 +47,7 @@ Prefer containers? `docker-compose up -d` from the repo root starts Postgres on 
 
 - No auth yet — fine for local/personal use.
 - `synchronize: true` on TypeORM creates tables automatically for local dev. Swap for real migrations before production.
-- Request/response bodies are stored as-is; nothing is redacted. Don't point this at a target where the payloads contain secrets you don't want sitting in Postgres.
+- Request/response bodies are redacted before they are stored — anything whose key looks like a credential (`authorization`, `password`, `token`, `apiKey`, `secret`, …) becomes `[redacted]`. Add your own with `REDACT_KEYS=customerRef,internalId` and `REDACT_PATHS=params.arguments.query,**.ssn` (`*` matches one segment, `**` any depth). Redaction is key-name based, so a secret in a field named something innocuous still lands in Postgres.
 
 ## Stack
 
