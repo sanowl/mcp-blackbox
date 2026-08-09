@@ -38,6 +38,12 @@ export function buildForwardHeaders(inbound: Record<string, string | string[] | 
  * responses need to be relayed as they arrive, not read to completion
  * first. Deliberately does not decide ok/error or parse anything here;
  * that happens once the stream has been fully relayed.
+ *
+ * The timeout covers the whole exchange, not just the headers. It is an
+ * idle timeout once the body starts: every chunk resets it, so a slow
+ * but progressing stream is fine and a stalled one is not. Without that
+ * a target could send headers and then never another byte, and the
+ * connection would be held open indefinitely.
  */
 export async function forwardRequest(
   targetUrl: string,
@@ -64,12 +70,56 @@ export async function forwardRequest(
       responseHeaders[key] = value;
     });
 
-    return { httpStatus: res.status, responseHeaders, latencyMs, requestError: null, bodyStream: res.body };
+    if (!res.body) {
+      clearTimeout(timeout);
+      return { httpStatus: res.status, responseHeaders, latencyMs, requestError: null, bodyStream: null };
+    }
+
+    return {
+      httpStatus: res.status,
+      responseHeaders,
+      latencyMs,
+      requestError: null,
+      bodyStream: keepAliveWhileMoving(res.body, timeout),
+    };
   } catch (err: any) {
+    clearTimeout(timeout);
     const latencyMs = Date.now() - started;
     const message = err?.name === 'AbortError' ? 'Timed out' : (err?.message ?? 'Proxy request failed');
     return { httpStatus: null, responseHeaders: {}, latencyMs, requestError: message, bodyStream: null };
-  } finally {
-    clearTimeout(timeout);
   }
+}
+
+/**
+ * Hands the abort timer to the body stream. Each chunk refreshes it, and
+ * it is cleared once the stream finishes, fails, or is cancelled — so the
+ * timer never outlives the request it belongs to.
+ */
+function keepAliveWhileMoving(
+  source: ReadableStream<Uint8Array>,
+  timeout: NodeJS.Timeout,
+): ReadableStream<Uint8Array> {
+  const reader = source.getReader();
+
+  return new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      try {
+        const { done, value } = await reader.read();
+        if (done) {
+          clearTimeout(timeout);
+          controller.close();
+          return;
+        }
+        timeout.refresh();
+        controller.enqueue(value);
+      } catch (err) {
+        clearTimeout(timeout);
+        controller.error(err);
+      }
+    },
+    cancel(reason) {
+      clearTimeout(timeout);
+      return reader.cancel(reason);
+    },
+  });
 }
