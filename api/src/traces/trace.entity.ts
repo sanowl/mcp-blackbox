@@ -82,6 +82,13 @@ export class Trace {
   @Column({ type: 'varchar', default: 'POST' })
   requestMethod: string;
 
+  // How the call reached blackbox. 'http' is the recording proxy; 'stdio' is
+  // the wrapper around a stdio MCP server, where there is no HTTP status, no
+  // path and no session header — and saying so is better than leaving those
+  // columns to be read as if there were.
+  @Column({ type: 'varchar', default: 'http' })
+  transport: string;
+
   // A streamed response is a sequence of events, not one body. Each frame
   // keeps the event name, the id and the millisecond it arrived at, so a
   // trace can show that an eight second call spent seven of them waiting

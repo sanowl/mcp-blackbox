@@ -33,6 +33,25 @@ GET /traces?targetId=…&fingerprint=…     # drill into one group
 `toolFailed` is worth knowing about: a `tools/call` can come back HTTP 200 with a clean JSON-RPC result that carries `isError: true`. Neither the status code nor the error envelope shows it, so it is recorded separately.
 
 <<<<<<< HEAD
+## Recording a stdio server
+
+The proxy covers Streamable HTTP, which is one of MCP's two transports and not the common one: most servers today are subprocesses a client launches and talks to over a pipe. There is no URL to point at a proxy, so instead the client launches the wrapper and the wrapper launches the server.
+
+```bash
+cd stdio && npm install && npm run build
+
+# in your MCP client's config, replace
+#   node my-server.js
+# with
+node stdio/dist/cli.js --target <targetId> -- node my-server.js
+```
+
+It sits between the two pipes and copies bytes across, keeping a copy to read. Requests are paired with their responses by JSON-RPC id — in both directions, because a server asks the client things too (sampling, roots, elicitation) and those failing matters as much. Notifications are recorded immediately, since nothing will ever answer them. A request still open when the server exits is recorded as a failure, because that is the call the server died on and it is the most useful row in the store.
+
+Two rules shape everything else. **stdout carries the protocol**, so nothing but relayed bytes is ever written there — every message for a human goes to stderr. And **the recording must not break the recording**: reporting is fire-and-forget and bounded, so a blackbox that is down costs traces and nothing else. The wrapper says how many it recorded, failed to send, or dropped when it exits.
+
+Traces arrive through `POST /targets/:id/traces` and get the same decoding, redaction, fingerprinting and retention as proxied ones. They carry `transport: 'stdio'` and no HTTP status — there was no HTTP exchange, and a status invented there would be read as one that happened. Filter with `/traces?transport=stdio`.
+
 ## Reading what you recorded
 
 ```

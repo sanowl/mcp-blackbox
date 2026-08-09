@@ -10,6 +10,7 @@ import { RetentionModule } from './retention/retention.module';
 import { EventsModule } from './events/events.module';
 import { buildDataSourceOptions } from './db/data-source';
 import { HealthModule } from './health/health.module';
+import { IngestModule } from './ingest/ingest.module';
 import { InsightsModule } from './insights/insights.module';
 import { ReplayModule } from './replay/replay.module';
 import { ApiKeyGuard } from './auth/api-key.guard';
@@ -37,6 +38,7 @@ import { ApiKeyGuard } from './auth/api-key.guard';
     InsightsModule,
     ReplayModule,
     HealthModule,
+    IngestModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: ApiKeyGuard }],
 })

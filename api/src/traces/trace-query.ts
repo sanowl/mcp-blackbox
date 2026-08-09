@@ -9,6 +9,7 @@ export interface TraceFilters {
   sessionId?: string;
   toolFailed?: string;
   fingerprint?: string;
+  transport?: string;
   limit?: string;
 }
 
@@ -39,6 +40,7 @@ export function buildTraceWhere(filters: TraceFilters): FindOptionsWhere<Trace> 
   if (filters.method) where.rpcMethod = filters.method;
   if (filters.sessionId) where.sessionId = filters.sessionId;
   if (filters.toolFailed === 'true') where.toolFailed = true;
+  if (filters.transport) where.transport = filters.transport;
   if (filters.fingerprint) where.fingerprintHash = filters.fingerprint;
 
   if (filters.tool) {

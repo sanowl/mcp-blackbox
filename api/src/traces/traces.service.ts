@@ -23,6 +23,8 @@ export interface RecordTraceInput {
   /** Sub-path addressed under the proxy, null for the target itself. */
   requestPath?: string | null;
   requestMethod?: string;
+  /** 'http' for the proxy, 'stdio' for the wrapper. */
+  transport?: string;
   /** Frames of a streamed response, already bounded by MAX_FRAMES_PER_TRACE. */
   frames?: StoredFrame[] | null;
   /** How many frames the stream carried, which may exceed the number stored. */
@@ -103,6 +105,7 @@ export class TracesService {
         sessionId: input.sessionId ?? null,
         requestPath: input.requestPath ?? null,
         requestMethod: input.requestMethod ?? 'POST',
+        transport: input.transport ?? 'http',
         frames: frames?.frames ?? null,
         frameCount: input.frameCount ?? 0,
         ttfbMs: input.ttfbMs ?? null,
