@@ -12,6 +12,7 @@ It's the companion to [fleetwatch](https://github.com/DIYA73/fleetwatch): fleetw
 - A call counts as an error if the connection fails, times out, the HTTP status isn't 2xx, or the response carries a JSON-RPC `error`. Error traces are pinned immediately and never auto-deleted.
 - A scheduled sweep (every 5 minutes by default) prunes non-pinned traces beyond the newest 200 per target.
 - The dashboard shows live traces per target over WebSocket, and lets you drill into any call's full JSON.
+- Removing a target removes what was recorded against it, in one transaction.
 
 Every exchange is decoded into its JSON-RPC facts at record time — method, id, tool name, error code, session, batch size — and stored as indexed columns, so traces are queryable instead of opaque:
 
