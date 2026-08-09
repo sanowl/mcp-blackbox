@@ -49,6 +49,7 @@ export class ProxyController {
     }
 
     const headers = buildForwardHeaders(req.headers as Record<string, string | string[] | undefined>);
+    const requestSessionId = typeof req.headers['mcp-session-id'] === 'string' ? req.headers['mcp-session-id'] : null;
 
     const result = await forwardRequest(target.targetUrl, method, headers, body, timeoutMs);
 
@@ -62,6 +63,7 @@ export class ProxyController {
         httpStatus: result.httpStatus,
         latencyMs: result.latencyMs,
         errorDetail,
+        sessionId: requestSessionId,
       });
       res.status(result.httpStatus ?? 502).json({ jsonrpc: '2.0', error: { code: -32000, message: errorDetail } });
       return;
@@ -113,6 +115,9 @@ export class ProxyController {
       httpStatus: result.httpStatus,
       latencyMs: result.latencyMs,
       errorDetail,
+      // The session id can be minted by the target on initialize, so the
+      // response header wins over whatever the caller sent.
+      sessionId: result.responseHeaders['mcp-session-id'] ?? requestSessionId,
     });
   }
 }

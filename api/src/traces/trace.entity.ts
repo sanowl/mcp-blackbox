@@ -1,8 +1,12 @@
-import { Column, CreateDateColumn, Entity, PrimaryGeneratedColumn } from 'typeorm';
+import { Column, CreateDateColumn, Entity, Index, PrimaryGeneratedColumn } from 'typeorm';
 
 export type TraceStatus = 'ok' | 'error';
 
 @Entity('traces')
+@Index(['targetId', 'timestamp'])
+@Index(['targetId', 'rpcMethod', 'timestamp'])
+@Index(['targetId', 'toolName', 'timestamp'])
+@Index(['targetId', 'sessionId', 'timestamp'])
 export class Trace {
   @PrimaryGeneratedColumn('uuid')
   id: string;
@@ -32,6 +36,36 @@ export class Trace {
   // error trace is pinned the moment it's recorded.
   @Column({ default: false })
   pinned: boolean;
+
+  // Facts decoded off the JSON-RPC envelope at record time. Stored as
+  // columns rather than dug out of the jsonb on every query, because
+  // these are what you actually filter by: which method, which tool,
+  // which session, and whether the tool itself failed.
+  @Column({ nullable: true, type: 'varchar' })
+  rpcMethod: string | null;
+
+  @Column({ nullable: true, type: 'varchar' })
+  rpcId: string | null;
+
+  @Column({ nullable: true, type: 'varchar' })
+  toolName: string | null;
+
+  @Column({ nullable: true, type: 'int' })
+  errorCode: number | null;
+
+  // A tools/call that returned isError inside an otherwise fine result.
+  // Neither the HTTP status nor the error envelope shows this.
+  @Column({ default: false })
+  toolFailed: boolean;
+
+  @Column({ default: false })
+  isNotification: boolean;
+
+  @Column({ type: 'int', default: 0 })
+  batchSize: number;
+
+  @Column({ nullable: true, type: 'varchar' })
+  sessionId: string | null;
 
   @CreateDateColumn({ type: 'timestamptz' })
   timestamp: Date;
