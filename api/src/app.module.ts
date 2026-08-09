@@ -9,6 +9,8 @@ import { TracesModule } from './traces/traces.module';
 import { ProxyModule } from './proxy/proxy.module';
 import { RetentionModule } from './retention/retention.module';
 import { EventsModule } from './events/events.module';
+import { InsightsModule } from './insights/insights.module';
+import { ReplayModule } from './replay/replay.module';
 
 @Module({
   imports: [
@@ -36,6 +38,8 @@ import { EventsModule } from './events/events.module';
     TracesModule,
     ProxyModule,
     RetentionModule,
+    InsightsModule,
+    ReplayModule,
   ],
 })
 export class AppModule {}

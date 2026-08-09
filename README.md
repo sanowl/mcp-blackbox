@@ -31,6 +31,32 @@ GET /traces?targetId=…&fingerprint=…     # drill into one group
 
 `toolFailed` is worth knowing about: a `tools/call` can come back HTTP 200 with a clean JSON-RPC result that carries `isError: true`. Neither the status code nor the error envelope shows it, so it is recorded separately.
 
+## Reading what you recorded
+
+```
+GET /traces/fingerprints?targetId=…          # failures grouped into incidents
+GET /targets/:id/stats?windowMinutes=60      # p50/p95/p99, error rate, per tool
+GET /targets/:id/sessions                    # which conversations happened
+POST /traces/:id/replay                      # send it again, diff the answer
+```
+
+**Fingerprints** group repeated failures. A target failing the same way ten thousand times is one incident with a count, not ten thousand rows to scroll past — the volatile parts of the message (ids, urls, timings, numbers) are normalised away before hashing, so the same problem hashes the same however its wording drifts.
+
+**Stats** are computed in Postgres, including the percentiles. One caveat travels with the numbers, in the payload as well as here: they describe *retained* traces. Retention prunes for coverage rather than recency, so a window longer than the retention horizon over-represents rare calls, failures included. Inside the window where nothing has been pruned yet, the numbers are exact.
+
+**Sessions** are the index into a correlation that already existed and was unreachable: `/traces?sessionId=…` could always pull back a whole conversation, but only if you already knew which session to ask about.
+
+**Replay** sends a recorded request at its target again and says what changed:
+
+```
+POST /traces/:id/replay
+{ "ignorePaths": ["**.requestId"], "record": false }
+```
+
+A trace answers "what happened". A replay answers "does it still happen" — the question you have after a server upgrade, or when a failure was intermittent and you need to know whether it is fixed. It also makes the trace store a regression corpus of real captured traffic.
+
+It really does call the target, so it happens only when asked, one trace at a time, never as part of recording. It dials the path the call was originally made against, not the target's base. Two limits worth knowing: a replay refuses by default when the stored request was redacted, because sending `[redacted]` where a token used to be produces a 401 that says nothing about the target (pass `allowRedacted`, or supply the real value in `headers`), and because only the decoded body was stored, a replay re-serialises it — so it is a close approximation rather than the same bytes.
+
 Verified end to end: registered a target, proxied a real success and a real failure through it, confirmed both were captured correctly and only the failure was pinned.
 
 ## Run it locally (Mac, using your existing Homebrew Postgres/Redis)
