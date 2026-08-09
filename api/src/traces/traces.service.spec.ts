@@ -223,3 +223,55 @@ describe('TracesService.findOneOrFail', () => {
     await expect(service.findOneOrFail('missing')).rejects.toMatchObject({ status: 404 });
   });
 });
+
+describe('TracesService fingerprinting', () => {
+  it('fingerprints a failure so it can be grouped', async () => {
+    const { service, saved } = serviceWith();
+
+    await service.record({
+      ...base,
+      status: 'error',
+      errorDetail: 'timed out after 4500ms',
+      requestBody: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'search' } },
+    });
+
+    expect(saved[0].fingerprintHash).toEqual(expect.any(String));
+    expect(saved[0].fingerprintHash).toHaveLength(16);
+  });
+
+  it('gives the same fingerprint to the same problem with different volatile detail', async () => {
+    const first = serviceWith();
+    const second = serviceWith();
+    const call = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'search' } };
+
+    await first.service.record({ ...base, status: 'error', errorDetail: 'timed out after 4500ms', requestBody: call });
+    await second.service.record({ ...base, status: 'error', errorDetail: 'timed out after 9100ms', requestBody: call });
+
+    expect(first.saved[0].fingerprintHash).toBe(second.saved[0].fingerprintHash);
+  });
+
+  it('gives different problems different fingerprints', async () => {
+    const timeout = serviceWith();
+    const params = serviceWith();
+    const call = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'search' } };
+
+    await timeout.service.record({ ...base, status: 'error', errorDetail: 'timed out', requestBody: call });
+    await params.service.record({
+      ...base,
+      status: 'error',
+      errorDetail: 'invalid params',
+      requestBody: call,
+      responseBody: { jsonrpc: '2.0', id: 1, error: { code: -32602, message: 'invalid params' } },
+    });
+
+    expect(timeout.saved[0].fingerprintHash).not.toBe(params.saved[0].fingerprintHash);
+  });
+
+  it('does not fingerprint a successful call', async () => {
+    const { service, saved } = serviceWith();
+
+    await service.record({ ...base, requestBody: { jsonrpc: '2.0', id: 1, method: 'tools/list' } });
+
+    expect(saved[0].fingerprintHash).toBeNull();
+  });
+});
