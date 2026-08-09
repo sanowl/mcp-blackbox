@@ -8,6 +8,7 @@ import { RedactionConfig, readRedactionConfig, redactBody } from '../redaction/r
 import { decodeRequest, decodeResponse } from '../rpc/decode-rpc';
 import { StoredFrame } from '../proxy/sse-frames';
 import { fingerprintError } from '../fingerprints/fingerprint';
+import { capCapturedBody, capFrameData, readMaxCapturedBytes } from './capture-limits';
 import { DEFAULT_TRACE_LIMIT, TraceFilters, buildTraceWhere, readLimit } from './trace-query';
 
 export interface RecordTraceInput {
@@ -32,6 +33,7 @@ export interface RecordTraceInput {
 @Injectable()
 export class TracesService {
   private readonly redaction: RedactionConfig;
+  private readonly maxCapturedBytes: number;
 
   constructor(
     @InjectRepository(Trace) private readonly repo: Repository<Trace>,
@@ -42,6 +44,7 @@ export class TracesService {
       keys: this.config.get<string>('REDACT_KEYS'),
       paths: this.config.get<string>('REDACT_PATHS'),
     });
+    this.maxCapturedBytes = readMaxCapturedBytes(this.config.get<string>('MAX_CAPTURED_BYTES'));
   }
 
   /**
@@ -53,16 +56,32 @@ export class TracesService {
    * Decoding reads the original payload, not the redacted one: a
    * credential is never a method name or a tool name, and reading the
    * redacted copy would mean placeholders leaking into indexed columns.
+   *
+   * Capping happens after redaction, and for the same reason it happens
+   * here: the decoded columns and the live feed must see the same trace
+   * that Postgres does. Decoding still reads the full payload, so a
+   * truncated body does not cost you the method or the tool name.
    */
   async record(input: RecordTraceInput) {
     const request = decodeRequest(input.requestBody);
     const response = decodeResponse(input.responseBody);
 
+    const requestBody = capCapturedBody(redactBody(input.requestBody, this.redaction), this.maxCapturedBytes);
+    const responseBody = capCapturedBody(redactBody(input.responseBody, this.redaction), this.maxCapturedBytes);
+
+    // A frame carries a JSON-RPC message, so it can carry a credential like
+    // any other payload — and a stream of them can carry more bytes than the
+    // body ever could. Redacted first, then given one shared byte budget.
+    const frames = input.frames
+      ? capFrameData(input.frames.map((frame) => this.redactFrame(frame)), this.maxCapturedBytes)
+      : null;
+
     const trace = await this.repo.save(
       this.repo.create({
         ...input,
-        requestBody: redactBody(input.requestBody, this.redaction),
-        responseBody: redactBody(input.responseBody, this.redaction),
+        requestBody: requestBody.value,
+        responseBody: responseBody.value,
+        truncated: requestBody.truncated || responseBody.truncated || (frames?.truncated ?? false),
         pinned: input.status === 'error',
         rpcMethod: request.method,
         rpcId: request.id,
@@ -84,10 +103,7 @@ export class TracesService {
         sessionId: input.sessionId ?? null,
         requestPath: input.requestPath ?? null,
         requestMethod: input.requestMethod ?? 'POST',
-        // A frame carries a JSON-RPC message, so it can carry a credential
-        // like any other payload. Redacting the payload and not the frames
-        // would leave the same secret in the same trace one column over.
-        frames: input.frames ? input.frames.map((frame) => this.redactFrame(frame)) : null,
+        frames: frames?.frames ?? null,
         frameCount: input.frameCount ?? 0,
         ttfbMs: input.ttfbMs ?? null,
       }),

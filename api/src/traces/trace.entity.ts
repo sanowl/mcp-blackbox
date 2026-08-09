@@ -100,11 +100,18 @@ export class Trace {
   // answer those are very different numbers.
   @Column({ nullable: true, type: 'int' })
   ttfbMs: number | null;
+
   // Set only on failures. Groups repeat instances of the same problem, so
   // a target failing the same way ten thousand times is one incident with
   // a count rather than ten thousand rows to scroll past.
   @Column({ nullable: true, type: 'varchar' })
   fingerprintHash: string | null;
+  // Set when a body was too large to store and was replaced by a marker
+  // holding its size and its opening bytes. A trace that says so is honest
+  // about what it is missing; one that stored null would be
+  // indistinguishable from a call that had no body.
+  @Column({ default: false })
+  truncated: boolean;
 
   @CreateDateColumn({ type: 'timestamptz' })
   timestamp: Date;

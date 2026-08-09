@@ -1,6 +1,6 @@
 # mcp-blackbox
 
-A recording proxy for MCP servers. Point your MCP client at mcp-blackbox instead of the real server, and it forwards every call while capturing the full request and response. Errors are pinned and kept forever; everything else ages out after the newest 200 calls per target.
+A recording proxy for MCP servers. Point your MCP client at mcp-blackbox instead of the real server, and it forwards every call while capturing the full request and response. Errors are pinned and kept forever; everything else is pruned to a budget of 200 calls per target, spent on covering as many distinct kinds of call as possible rather than on the most recent ones.
 
 It's the companion to [fleetwatch](https://github.com/DIYA73/fleetwatch): fleetwatch answers "is it up right now", mcp-blackbox answers "what actually happened when it broke."
 
@@ -12,7 +12,8 @@ It's the companion to [fleetwatch](https://github.com/DIYA73/fleetwatch): fleetw
 - The request is forwarded as the bytes that arrived. A recorder that parses and re-serialises a body sends the target a request the client never made — `1.0` becomes `1`, a 64-bit id loses precision, a duplicate key collapses — and then records the version it invented rather than the one that was sent. Payloads up to `MAX_BODY_SIZE` (25mb by default) are relayed, so a tool returning a document is not rejected by the recorder.
 - A streamed (SSE) response is stored frame by frame, each with the millisecond it arrived at, alongside `ttfbMs` — time to the first byte, as distinct from `latencyMs`, which is time to the headers. A tool that takes eight seconds because its first frame took seven and one that takes eight seconds throughout are different failures, and a single body cannot tell them apart. `MAX_FRAMES_PER_TRACE` bounds the array by keeping both ends of the stream; `frameCount` says how many there really were.
 - A call counts as an error if the connection fails, times out, the HTTP status isn't 2xx, or the response carries a JSON-RPC `error`. Error traces are pinned immediately and never auto-deleted.
-- A scheduled sweep (every 5 minutes by default) prunes non-pinned traces beyond the newest 200 per target.
+- A scheduled sweep (every 5 minutes by default) prunes non-pinned traces down to `TRACES_KEPT_PER_TARGET` per target — by coverage, not by recency. See below.
+- A body larger than `MAX_CAPTURED_BYTES` (1mb by default) is stored as a marker holding its real size and its opening bytes, rather than in full. `truncated` on the trace says it happened.
 - The dashboard shows live traces per target over WebSocket, and lets you drill into any call's full JSON.
 
 Every exchange is decoded into its JSON-RPC facts at record time — method, id, tool name, error code, session, batch size — and stored as indexed columns, so traces are queryable instead of opaque:
@@ -31,6 +32,7 @@ GET /traces?targetId=…&fingerprint=…     # drill into one group
 
 `toolFailed` is worth knowing about: a `tools/call` can come back HTTP 200 with a clean JSON-RPC result that carries `isError: true`. Neither the status code nor the error envelope shows it, so it is recorded separately.
 
+<<<<<<< HEAD
 ## Reading what you recorded
 
 ```
@@ -56,6 +58,15 @@ POST /traces/:id/replay
 A trace answers "what happened". A replay answers "does it still happen" — the question you have after a server upgrade, or when a failure was intermittent and you need to know whether it is fixed. It also makes the trace store a regression corpus of real captured traffic.
 
 It really does call the target, so it happens only when asked, one trace at a time, never as part of recording. It dials the path the call was originally made against, not the target's base. Two limits worth knowing: a replay refuses by default when the stored request was redacted, because sending `[redacted]` where a token used to be produces a 401 that says nothing about the target (pass `allowRedacted`, or supply the real value in `headers`), and because only the decoded body was stored, a replay re-serialises it — so it is a close approximation rather than the same bytes.
+=======
+## Retention spends its budget on coverage
+
+Keeping the newest N per target is the obvious policy and the wrong objective. A target that makes ten thousand routine health checks and three interesting calls spends its whole budget on the health checks, and the sweep deletes the only example of the thing you would have wanted to look at.
+
+So the budget buys coverage instead. Every non-pinned trace is ranked within its own shape — method, tool, status, tool-failure — and the budget is spent depth-first across shapes: the newest of every shape before the second-newest of any shape. That retains `min(budget, distinct shapes)` shapes, the most any selection of that size can retain, and recency stays the tie-break so the ordinary case still keeps the newest. It is not a heuristic: when every element covers exactly one shape, greedy maximum-coverage reduces to precisely this round robin.
+
+The policy exists twice — as `select-survivors.ts`, which is readable, and as the SQL in `prune-query.ts`, which is what runs. `prune-query.pg.spec.ts` runs both against generated data and requires them to agree, so the readable one earns its keep as an oracle instead of being a second thing to maintain. It needs a Postgres: CI provides one, and locally it reads `TEST_DATABASE_URL` or `DATABASE_URL`.
+>>>>>>> retention-and-storage
 
 Verified end to end: registered a target, proxied a real success and a real failure through it, confirmed both were captured correctly and only the failure was pinned.
 
