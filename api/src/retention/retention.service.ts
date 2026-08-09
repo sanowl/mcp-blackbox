@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { ConfigService } from '@nestjs/config';
+import { PRUNE_TRACES_SQL } from './prune-query';
 
 @Injectable()
 export class RetentionService {
@@ -12,37 +13,15 @@ export class RetentionService {
   ) {}
 
   /**
-   * Prunes non-pinned traces beyond the newest `keepPerTarget` per target
-   * using a single DELETE … WHERE id IN (SELECT … window function) query.
-   * Nothing crosses the wire to Node except a row count — no full-table
-   * scan into memory, no JS sort.
-   *
-   * id is the tiebreaker on timestamp because traces recorded in the same
-   * millisecond would otherwise rank arbitrarily, so a sweep could keep a
-   * different member of a tied pair each time it runs.
+   * Prunes non-pinned traces down to `keepPerTarget` per target, choosing
+   * which to keep by coverage rather than by recency. See prune-query.ts
+   * for the policy and select-survivors.ts for the reference
+   * implementation the query is tested against.
    */
   async sweep() {
     const keepPerTarget = Number(this.config.get('TRACES_KEPT_PER_TARGET') ?? 200);
 
-    const result = await this.dataSource.query<{ id: string }[]>(
-      `
-      DELETE FROM traces
-      WHERE id IN (
-        SELECT id FROM (
-          SELECT id,
-                 ROW_NUMBER() OVER (
-                   PARTITION BY "targetId"
-                   ORDER BY timestamp DESC, id DESC
-                 ) AS rn
-          FROM traces
-          WHERE pinned = false
-        ) ranked
-        WHERE rn > $1
-      )
-      RETURNING id
-      `,
-      [keepPerTarget],
-    );
+    const result = await this.dataSource.query<{ id: string }[]>(PRUNE_TRACES_SQL, [keepPerTarget]);
 
     const totalPruned = result.length;
     if (totalPruned > 0) {
