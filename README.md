@@ -7,8 +7,10 @@ It's the companion to [fleetwatch](https://github.com/DIYA73/fleetwatch): fleetw
 ## How it works
 
 - Register a target: the real URL of the MCP server you want recorded.
-- mcp-blackbox gives you back a proxy URL (`/t/:targetId`) — point your MCP client there instead.
-- Every call is forwarded to the real server, and the full request/response pair is stored. Payloads up to `MAX_BODY_SIZE` (25mb by default) are relayed, so a tool returning a document is not rejected by the recorder.
+- mcp-blackbox gives you back a proxy URL (`/t/:targetId`) — point your MCP client there instead. Anything addressed under it (`/t/:targetId/messages`) is relayed to the matching path on the target, so the two-endpoint HTTP+SSE transport and servers with sibling paths work too.
+- Every call is forwarded to the real server, and the full request/response pair is stored.
+- The request is forwarded as the bytes that arrived. A recorder that parses and re-serialises a body sends the target a request the client never made — `1.0` becomes `1`, a 64-bit id loses precision, a duplicate key collapses — and then records the version it invented rather than the one that was sent. Payloads up to `MAX_BODY_SIZE` (25mb by default) are relayed, so a tool returning a document is not rejected by the recorder.
+- A streamed (SSE) response is stored frame by frame, each with the millisecond it arrived at, alongside `ttfbMs` — time to the first byte, as distinct from `latencyMs`, which is time to the headers. A tool that takes eight seconds because its first frame took seven and one that takes eight seconds throughout are different failures, and a single body cannot tell them apart. `MAX_FRAMES_PER_TRACE` bounds the array by keeping both ends of the stream; `frameCount` says how many there really were.
 - A call counts as an error if the connection fails, times out, the HTTP status isn't 2xx, or the response carries a JSON-RPC `error`. Error traces are pinned immediately and never auto-deleted.
 - A scheduled sweep (every 5 minutes by default) prunes non-pinned traces beyond the newest 200 per target.
 - The dashboard shows live traces per target over WebSocket, and lets you drill into any call's full JSON.
@@ -40,6 +42,8 @@ cp .env.example .env
 npm install
 npm run start:dev             # http://localhost:3011
 ```
+
+Recording an MCP server that runs on your own machine — which is most of them — needs `ALLOW_PRIVATE_TARGETS=true` in `api/.env`. Without it the dial-time guard refuses loopback and private addresses, because a reachable blackbox with open target registration is otherwise a request forger pointed at its own network. Targets that authenticate with a header of their own (`x-api-key`, a tenant header) need it named in `FORWARD_HEADERS`; the MCP transport headers are always relayed.
 
 Then in a new terminal tab:
 

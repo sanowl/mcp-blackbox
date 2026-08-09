@@ -44,7 +44,7 @@ describe('redirects out of a forwarded request', () => {
     });
 
     try {
-      const result = await forwardRequest(addressOf(redirector), 'POST', {}, { jsonrpc: '2.0' }, 5000);
+      const result = await forwardRequest(addressOf(redirector), 'POST', {}, Buffer.from('{"jsonrpc":"2.0"}'), 5000);
 
       const body = result.bodyStream ? await new Response(result.bodyStream).text() : '';
 
@@ -62,7 +62,7 @@ describe('redirects out of a forwarded request', () => {
     });
 
     try {
-      const result = await forwardRequest(addressOf(redirector), 'POST', {}, { jsonrpc: '2.0' }, 5000);
+      const result = await forwardRequest(addressOf(redirector), 'POST', {}, Buffer.from('{"jsonrpc":"2.0"}'), 5000);
 
       expect(result.httpStatus).toBe(302);
       expect(result.responseHeaders.location).toBe(location);

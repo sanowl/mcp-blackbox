@@ -6,6 +6,7 @@ import { Trace } from './trace.entity';
 import { EventsGateway } from '../events/events.gateway';
 import { RedactionConfig, readRedactionConfig, redactBody } from '../redaction/redact';
 import { decodeRequest, decodeResponse } from '../rpc/decode-rpc';
+import { StoredFrame } from '../proxy/sse-frames';
 import { DEFAULT_TRACE_LIMIT, TraceFilters, buildTraceWhere, readLimit } from './trace-query';
 
 export interface RecordTraceInput {
@@ -17,6 +18,14 @@ export interface RecordTraceInput {
   latencyMs: number;
   errorDetail: string | null;
   sessionId?: string | null;
+  /** Sub-path addressed under the proxy, null for the target itself. */
+  requestPath?: string | null;
+  requestMethod?: string;
+  /** Frames of a streamed response, already bounded by MAX_FRAMES_PER_TRACE. */
+  frames?: StoredFrame[] | null;
+  /** How many frames the stream carried, which may exceed the number stored. */
+  frameCount?: number;
+  ttfbMs?: number | null;
 }
 
 @Injectable()
@@ -62,10 +71,22 @@ export class TracesService {
         errorCode: response.errorCode,
         toolFailed: response.toolFailed,
         sessionId: input.sessionId ?? null,
+        requestPath: input.requestPath ?? null,
+        requestMethod: input.requestMethod ?? 'POST',
+        // A frame carries a JSON-RPC message, so it can carry a credential
+        // like any other payload. Redacting the payload and not the frames
+        // would leave the same secret in the same trace one column over.
+        frames: input.frames ? input.frames.map((frame) => this.redactFrame(frame)) : null,
+        frameCount: input.frameCount ?? 0,
+        ttfbMs: input.ttfbMs ?? null,
       }),
     );
     this.events.broadcastTrace(trace);
     return trace;
+  }
+
+  private redactFrame(frame: StoredFrame): StoredFrame {
+    return { ...frame, data: redactBody(frame.data, this.redaction) };
   }
 
   findForTarget(targetId: string, limit = DEFAULT_TRACE_LIMIT) {

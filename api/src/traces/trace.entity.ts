@@ -67,6 +67,39 @@ export class Trace {
   @Column({ nullable: true, type: 'varchar' })
   sessionId: string | null;
 
+  // Which request this was, as addressed under the proxy. A target is a
+  // path prefix now, so targetId alone no longer identifies an endpoint:
+  // two calls to different paths under one target used to be
+  // indistinguishable in the store. Null means the target itself.
+  //
+  // The query string is deliberately not kept. It is the one part of a
+  // request that redaction never sees, and a token in a query parameter
+  // would land in Postgres in the clear.
+  @Column({ nullable: true, type: 'varchar' })
+  requestPath: string | null;
+
+  @Column({ type: 'varchar', default: 'POST' })
+  requestMethod: string;
+
+  // A streamed response is a sequence of events, not one body. Each frame
+  // keeps the event name, the id and the millisecond it arrived at, so a
+  // trace can show that an eight second call spent seven of them waiting
+  // for its first frame. Null for a plain JSON response.
+  @Column({ type: 'jsonb', nullable: true })
+  frames: unknown;
+
+  // How many frames the stream actually carried, which is not always how
+  // many are stored: MAX_FRAMES_PER_TRACE bounds the array, and this
+  // column is how you know it was bounded.
+  @Column({ type: 'int', default: 0 })
+  frameCount: number;
+
+  // Milliseconds to the first byte of the response body, as distinct from
+  // latencyMs, which is time to the response headers. For a streamed
+  // answer those are very different numbers.
+  @Column({ nullable: true, type: 'int' })
+  ttfbMs: number | null;
+
   @CreateDateColumn({ type: 'timestamptz' })
   timestamp: Date;
 }

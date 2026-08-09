@@ -37,7 +37,7 @@ describe('a target that stalls partway through its response', () => {
     });
 
     const started = Date.now();
-    const result = await forwardRequest(addressOf(server), 'POST', {}, { jsonrpc: '2.0' }, 300);
+    const result = await forwardRequest(addressOf(server), 'POST', {}, Buffer.from('{"jsonrpc":"2.0"}'), 300);
 
     await expect(drain(result.bodyStream)).rejects.toBeDefined();
     expect(Date.now() - started).toBeLessThan(5000);
@@ -51,7 +51,7 @@ describe('a target that stalls partway through its response', () => {
       setTimeout(() => res.end('event: message\ndata: {"step":3}\n\n'), 300);
     });
 
-    const body = await drain((await forwardRequest(addressOf(server), 'POST', {}, {}, 400)).bodyStream);
+    const body = await drain((await forwardRequest(addressOf(server), 'POST', {}, Buffer.from('{}'), 400)).bodyStream);
 
     expect(body).toContain('"step":1');
     expect(body).toContain('"step":2');
@@ -64,7 +64,7 @@ describe('a target that stalls partway through its response', () => {
       res.end('{"jsonrpc":"2.0","id":1,"result":{}}');
     });
 
-    const result = await forwardRequest(addressOf(server), 'POST', {}, {}, 300);
+    const result = await forwardRequest(addressOf(server), 'POST', {}, Buffer.from('{}'), 300);
     expect(result.httpStatus).toBe(200);
     expect(await drain(result.bodyStream)).toBe('{"jsonrpc":"2.0","id":1,"result":{}}');
   }, 10000);
