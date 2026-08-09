@@ -13,6 +13,26 @@ jobs:
     defaults:
       run:
         working-directory: api
+
+    # The retention policy exists twice — as SQL that runs and as a
+    # TypeScript reference the SQL is checked against — and the check that
+    # they agree needs a real Postgres. Without one it skips, which is the
+    # same as not having it.
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: mcpblackbox
+          POSTGRES_PASSWORD: mcpblackbox
+          POSTGRES_DB: mcpblackbox_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -23,6 +43,11 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npm test
+        env:
+          TEST_DATABASE_URL: postgres://mcpblackbox:mcpblackbox@localhost:5432/mcpblackbox_test
+          # Turns "no database, so skip" into a failure. A test that quietly
+          # does not run reads exactly like a test that passed.
+          REQUIRE_PG_TESTS: '1'
 
   web:
     runs-on: ubuntu-latest

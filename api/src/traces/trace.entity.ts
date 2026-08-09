@@ -67,6 +67,13 @@ export class Trace {
   @Column({ nullable: true, type: 'varchar' })
   sessionId: string | null;
 
+  // Set when a body was too large to store and was replaced by a marker
+  // holding its size and its opening bytes. A trace that says so is honest
+  // about what it is missing; one that stored null would be
+  // indistinguishable from a call that had no body.
+  @Column({ default: false })
+  truncated: boolean;
+
   @CreateDateColumn({ type: 'timestamptz' })
   timestamp: Date;
 }

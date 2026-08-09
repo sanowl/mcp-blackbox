@@ -223,3 +223,79 @@ describe('TracesService.findOneOrFail', () => {
     await expect(service.findOneOrFail('missing')).rejects.toMatchObject({ status: 404 });
   });
 });
+
+describe('TracesService.record capture limits', () => {
+  const bigBody = (chars: number) => ({ jsonrpc: '2.0', result: { text: 'x'.repeat(chars) } });
+
+  it('stores an ordinary body untouched', async () => {
+    const { service, saved } = serviceWith();
+    await service.record({ ...base, requestBody: { method: 'tools/list' } });
+
+    expect(saved[0].requestBody).toEqual({ method: 'tools/list' });
+    expect(saved[0].truncated).toBe(false);
+  });
+
+  it('replaces an oversized response with a marker and says so', async () => {
+    const { service, saved } = serviceWith({ env: { MAX_CAPTURED_BYTES: '1kb' } });
+    await service.record({ ...base, requestBody: null, responseBody: bigBody(5000) });
+
+    expect(saved[0].truncated).toBe(true);
+    expect(saved[0].responseBody).toMatchObject({ __blackboxTruncated: true });
+    expect((saved[0].responseBody as any).bytes).toBeGreaterThan(1024);
+    expect((saved[0].responseBody as any).preview).toContain('"jsonrpc":"2.0"');
+  });
+
+  it('caps an oversized request as well', async () => {
+    const { service, saved } = serviceWith({ env: { MAX_CAPTURED_BYTES: '1kb' } });
+    await service.record({ ...base, requestBody: bigBody(5000) });
+
+    expect(saved[0].truncated).toBe(true);
+    expect(saved[0].requestBody).toMatchObject({ __blackboxTruncated: true });
+  });
+
+  it('still decodes the JSON-RPC facts off a body it had to truncate', async () => {
+    const { service, saved } = serviceWith({ env: { MAX_CAPTURED_BYTES: '1kb' } });
+    await service.record({
+      ...base,
+      requestBody: {
+        jsonrpc: '2.0',
+        id: 7,
+        method: 'tools/call',
+        params: { name: 'summarise', arguments: { document: 'y'.repeat(5000) } },
+      },
+    });
+
+    expect(saved[0].truncated).toBe(true);
+    expect(saved[0].rpcMethod).toBe('tools/call');
+    expect(saved[0].toolName).toBe('summarise');
+    expect(saved[0].rpcId).toBe('7');
+  });
+
+  it('redacts before it truncates, so a preview cannot leak a credential', async () => {
+    const { service, saved } = serviceWith({ env: { MAX_CAPTURED_BYTES: '200' } });
+    await service.record({
+      ...base,
+      requestBody: { token: 'live-secret-value', padding: 'z'.repeat(2000) },
+    });
+
+    const stored = JSON.stringify(saved[0].requestBody);
+    expect(stored).not.toContain('live-secret-value');
+    expect(stored).toContain(PLACEHOLDER);
+  });
+
+  it('leaves bodies alone when the limit is turned off', async () => {
+    const { service, saved } = serviceWith({ env: { MAX_CAPTURED_BYTES: '0' } });
+    await service.record({ ...base, requestBody: bigBody(200_000) });
+
+    expect(saved[0].truncated).toBe(false);
+    expect((saved[0].requestBody as any).result.text).toHaveLength(200_000);
+  });
+
+  it('broadcasts the same truncated trace it stored', async () => {
+    const { service, broadcast } = serviceWith({ env: { MAX_CAPTURED_BYTES: '1kb' } });
+    await service.record({ ...base, requestBody: bigBody(5000) });
+
+    expect(broadcast[0].truncated).toBe(true);
+    expect(JSON.stringify(broadcast[0]).length).toBeLessThan(5000);
+  });
+});
