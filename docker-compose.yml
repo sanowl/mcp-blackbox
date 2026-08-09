@@ -1,3 +1,10 @@
+# Postgres and Redis on non-default ports so this can run alongside
+# fleetwatch's compose file. `docker-compose up -d` used to start only those
+# two and leave you to run the app yourself — the profile below starts the
+# whole thing.
+#
+#   docker-compose up -d                       # just the dependencies
+#   docker-compose --profile app up -d --build  # dependencies, API and dashboard
 services:
   postgres:
     image: postgres:16-alpine
@@ -10,6 +17,11 @@ services:
       - '5433:5432'
     volumes:
       - mcp-blackbox-postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U mcpblackbox']
+      interval: 5s
+      timeout: 5s
+      retries: 10
 
   redis:
     image: redis:7-alpine
@@ -18,6 +30,58 @@ services:
       - '6380:6379'
     volumes:
       - mcp-blackbox-redis:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    profiles: ['app']
+    build: ./api
+    restart: unless-stopped
+    environment:
+      PORT: 3011
+      # Inside the compose network the services answer on their own names and
+      # default ports, not the remapped ones published to the host.
+      DATABASE_URL: postgres://mcpblackbox:mcpblackbox@postgres:5432/mcpblackbox
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      # Migrations run at boot, so a fresh volume comes up with the schema.
+      DB_MIGRATIONS_RUN: 'true'
+      # Containers usually want to record a server that is not in the container,
+      # and on Docker Desktop that is host.docker.internal — a private address.
+      ALLOW_PRIVATE_TARGETS: 'true'
+      # Set BLACKBOX_API_KEY here before putting this anywhere reachable: the
+      # trace store holds full request and response bodies.
+      BLACKBOX_API_KEY: ${BLACKBOX_API_KEY:-}
+    ports:
+      - '3011:3011'
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      # /health deliberately does not touch Postgres — see health.controller.ts.
+      test: ['CMD-SHELL', 'node -e "fetch(\"http://127.0.0.1:3011/health\").then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  web:
+    profiles: ['app']
+    build:
+      context: ./web
+      args:
+        # Read by Next at build time, so it has to be the URL the browser will
+        # use, not the one the container would.
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:3011}
+    restart: unless-stopped
+    ports:
+      - '3000:3000'
+    depends_on:
+      - api
 
 volumes:
   mcp-blackbox-postgres:

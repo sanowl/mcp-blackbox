@@ -5,3 +5,7 @@ dist/
 .env
 .env.local
 .DS_Store
+
+# a source zip of this repo was committed once; keep it from happening again
+*.zip
+tsconfig.tsbuildinfo

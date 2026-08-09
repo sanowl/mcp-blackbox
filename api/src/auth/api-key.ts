@@ -8,10 +8,16 @@ export const API_KEY_ENV = 'BLACKBOX_API_KEY';
  * real MCP server — putting a second key in front of it would mean every
  * MCP client needs blackbox's key just to make a call it is already
  * authenticated for.
+ *
+ * The probes are here for a different reason: a liveness check cannot hold a
+ * credential, and neither answer discloses anything a caller could not learn
+ * by watching whether its requests succeed.
  */
 const UNGUARDED_PREFIXES = ['/t/'];
+const UNGUARDED_PATHS = ['/health', '/ready'];
 
 export function isUnguardedPath(path: string): boolean {
+  if (UNGUARDED_PATHS.includes(path)) return true;
   return UNGUARDED_PREFIXES.some((prefix) => path === prefix.replace(/\/$/, '') || path.startsWith(prefix));
 }
 

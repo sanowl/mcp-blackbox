@@ -78,3 +78,16 @@ describe('isUnguardedPath', () => {
     expect(isUnguardedPath('/traces/t/1')).toBe(false);
   });
 });
+
+describe('the probe endpoints', () => {
+  it('are not guarded, because a probe cannot hold a credential', () => {
+    expect(isUnguardedPath('/health')).toBe(true);
+    expect(isUnguardedPath('/ready')).toBe(true);
+  });
+
+  it('does not exempt paths that merely start the same way', () => {
+    expect(isUnguardedPath('/healthz')).toBe(false);
+    expect(isUnguardedPath('/health/secrets')).toBe(false);
+    expect(isUnguardedPath('/ready-made')).toBe(false);
+  });
+});

@@ -24,6 +24,14 @@ async function bootstrap() {
   app.use(express.urlencoded({ limit, extended: true }));
 
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
+
+  // A trace is written after the exchange it describes has finished, so a
+  // process killed mid-relay loses exactly the record of the call that was in
+  // flight — and a recorder losing calls during a deploy loses them at the
+  // least convenient moment. Shutdown hooks let the server drain, the BullMQ
+  // worker finish its job, and the pool close, before the process exits.
+  app.enableShutdownHooks();
+
   const port = process.env.PORT ?? 3011;
   await app.listen(port);
   console.log(`mcp-blackbox API listening on port ${port} (max body ${limit})`);
